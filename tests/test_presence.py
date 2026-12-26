@@ -58,7 +58,7 @@ class MediaPlayingTest(unittest.TestCase):
                 return (list(status),)
             if isinstance(status[dest], GLib.Error):
                 raise status[dest]
-            return (status[dest],)
+            return ({"PlaybackStatus": status[dest], "Metadata": {"xesam:title": f"vídeo de {dest[-1]}"}},)
         with mock.patch.object(presence, "call", side_effect=fake):
             return presence.media_playing()
 
@@ -75,3 +75,13 @@ class MediaPlayingTest(unittest.TestCase):
     def test_one_browser_fails_other_plays(self):
         self.assertTrue(self.playing({self.PREFIX + "firefox.instance_1": GLib.Error("morreu"),
                                       self.PREFIX + "chromium.instance9": "Playing"}))
+
+    def test_titles_of_browsers_playing_or_paused(self):
+        status = {self.PREFIX + "chromium.instance9": "Playing", self.PREFIX + "firefox.instance_1": "Paused"}
+        def fake(dest, path, iface, method, reply, args=None, timeout_ms=500):
+            if method == "ListNames":
+                return (list(status),)
+            return ({"PlaybackStatus": status[dest], "Metadata": {"xesam:title": "Vídeo legal"}},)
+        with mock.patch.object(presence, "call", side_effect=fake):
+            self.assertEqual(presence.browser_media(), [("Vídeo legal", True), ("Vídeo legal", False)])
+

@@ -1,5 +1,6 @@
 """Tem gente ou é agente? Sem câmera: o GNOME diz há quanto tempo ninguém mexe no teclado
-ou no mouse, e o MPRIS diz se o navegador está tocando mídia.
+ou no mouse, e o MPRIS diz se o navegador está tocando mídia (e pausa o vídeo seu de um site
+em descanso: a única coisa que o Challenger manda ao navegador).
 
 Os agentes mexem no Chrome por dentro (pela extensão): não geram teclado nem mouse no
 sistema, e quase nunca dão play em vídeo.
@@ -39,23 +40,47 @@ def idle_seconds() -> float | None:
         return None
 
 
-def media_playing() -> bool:
-    """Algum player MPRIS de navegador está tocando (só lê; nunca manda play nem pause)."""
+def _players():
+    """(nome no D-Bus, título com espaços normalizados, tocando) de cada player MPRIS de navegador."""
     try:
         names = call("org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus", "ListNames", "(as)")[0]
     except GLib.Error:
-        return False
+        return
     for name in names:
         if not name.startswith("org.mpris.MediaPlayer2.") or not any(b in name.lower() for b in BROWSERS):
             continue
         try:
-            status = call(name, "/org/mpris/MediaPlayer2", "org.freedesktop.DBus.Properties", "Get", "(v)",
-                          GLib.Variant("(ss)", ("org.mpris.MediaPlayer2.Player", "PlaybackStatus")), 300)[0]
+            props = call(name, "/org/mpris/MediaPlayer2", "org.freedesktop.DBus.Properties", "GetAll", "(a{sv})",
+                         GLib.Variant("(s)", ("org.mpris.MediaPlayer2.Player",)), 300)[0]
         except GLib.Error:
             continue
-        if status == "Playing":
-            return True
-    return False
+        title = " ".join(str(props.get("Metadata", {}).get("xesam:title", "")).split())
+        yield name, title, props.get("PlaybackStatus") == "Playing"
+
+
+def browser_media() -> list[tuple[str, bool]]:
+    """(título, tocando) de cada player de navegador; título "" se ele não diz. O título vem
+    também pausado (o vídeo da aba)."""
+    return [(title, playing) for _, title, playing in _players()]
+
+
+def pause(titles: set[str]) -> list[str]:
+    """Pausa o player de navegador que está tocando um destes títulos (vídeo seu de um site em
+    descanso) e devolve os pausados. O título é conferido na hora do pedido: se o player passou a
+    tocar outra coisa (de um agente), nada é pausado. Nunca dá play."""
+    paused = []
+    for name, title, playing in _players():
+        if playing and title in titles:
+            try:
+                call(name, "/org/mpris/MediaPlayer2", "org.mpris.MediaPlayer2.Player", "Pause", "()", timeout_ms=300)
+                paused.append(title)
+            except GLib.Error:
+                continue
+    return paused
+
+
+def media_playing() -> bool:
+    return any(playing for _, playing in browser_media())
 
 
 def sample(limit: float) -> str:

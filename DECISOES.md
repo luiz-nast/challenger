@@ -94,7 +94,7 @@ regra, com subdomínios.
   prender o desktop.
 - A dica da tela não sugere Ctrl+W nem Alt+F4: fecharia a aba ou a janela de um agente.
 - O Challenger não chama nada no navegador: não fecha aba, não recarrega, não muda URL, não pausa
-  mídia (o Maverick pausava; aqui pausar mexeria na página de um agente). Um teste garante que o
+  mídia de agente (o Maverick pausava tudo; D14: só o vídeo seu de site em descanso). Um teste garante que o
   código não tem essas chamadas.
 
 ## D8. Pílula: a do Maverick, sem mudar nada
@@ -127,8 +127,8 @@ pendente.
 ## D11. Brechas aceitas (compromisso consigo mesmo, não tranca contra o dono)
 
 Parar o serviço, desligar as extensões, editar `config.json` ou `state.json` à mão, mudar o
-relógio (pede senha de administrador), vídeo tocando atrás da tela (não pausamos), Picture-in-Picture,
-"Nomear janela" do Chrome e um agente que põe o site em foco com você na frente.
+relógio (pede senha de administrador), "Nomear janela" do Chrome e um agente que põe o site em
+foco com você na frente. (Vídeo atrás de outra janela e Picture-in-Picture saíram daqui: D14.)
 
 ## D12. Repositório
 
@@ -153,3 +153,66 @@ nunca dá play em vídeo.
   não zeram o tempo ocioso do GNOME (`tools/cdp_idle_check.py`).
 - Furo conhecido: mídia tocando em outra aba ou janela faz contar o site em foco. Erra para o lado
   estrito e fica assim.
+
+## D14. Fora de foco: vídeo seu conta, janela em descanso ganha véu (28/11/2026)
+
+Brecha relatada: janela pequena em foco por cima e o vídeo do YouTube tocando na janela de trás,
+à vista. Só a janela em foco contava e só ela era coberta. Três agentes pesquisaram (APIs do
+GNOME Shell 50, MPRIS e áudio, red team) antes de decidir.
+
+- A extensão lista as janelas (`Windows() -> a(tss)`: id, wm_class, título) e desenha o véu
+  (`Veil(a(ts))`: id da janela, texto). Continua sem mexer em janela nenhuma.
+- **Conta:** vídeo seu tocando, em foco ou não. O MPRIS do navegador diz o título do vídeo
+  (Chrome: um player por processo, sem URL; aba mutada não aparece). Janela sua = esteve em foco
+  no site com teclado/mouse. O título visto numa janela sua fica guardado (em memória): vale
+  depois em outra aba, minimizado ou em Picture-in-Picture. Título com menos de 4 letras não
+  casa. Vídeo de agente numa janela que você não usou não conta.
+- Sem geometria nem "quanto está à vista": a contagem vem da mídia, e o véu cobre a janela inteira.
+- **Véu:** ator filho do ator da janela no GNOME Shell (como faz o Blur my Shell), opacidade
+  0,96, do tamanho do quadro (sem a sombra). Respeita o empilhamento (a janela da frente continua
+  na frente e usável), acompanha mover e redimensionar, aparece na visão geral e no Alt+Tab.
+  Não é "cullable" no Mutter: a janela continua recebendo quadros (medido: 300 quadros em 5 s
+  sob o véu). O daemon renova a cada segundo; sem renovar por 5 s, ele sai (daemon parado não
+  prende a tela).
+- Véu em toda janela do site em descanso, sua ou de agente: cobrir não atrapalha o agente.
+- Vídeo seu tocando com o site em descanso: é pausado pelo MPRIS (`Pause`, nunca `Play`), onde
+  estiver. O título é conferido no instante da pausa: se o player passou a tocar mídia de agente,
+  nada é pausado. A primeira versão cobria a tela inteira até você pausar: com o vídeo numa aba
+  de fundo, a tela ficava presa por cima de tudo (relatado como "travado") e foi trocada.
+- Os títulos aprendidos ficam no `state.json` (`heard`): o daemon reiniciado ainda reconhece o
+  vídeo seu.
+- **Áudio não é cortado:** o WirePlumber grava mudo e volume por `application.name`
+  (`~/.local/state/wireplumber/stream-properties`). Um mudo do Chrome esquecido (daemon morto)
+  deixaria todo stream novo do Chrome mudo, e o Chrome tem um stream só, sem dizer a aba.
+- Descartado: janela X override-redirect no retângulo da janela. Cobriria a janela pequena da
+  frente, atrasaria 1 s ao arrastar e desalinharia com escala fracionária (`xwayland-native-scaling`).
+- A extensão nova só carrega depois de sair e entrar na sessão (GNOME no Wayland não recarrega
+  extensão). Testada num GNOME Shell headless à parte (`tools/veil_check.py`). Até o novo login,
+  o daemon só vê a janela em foco, que basta para aprender o título do vídeo: o vídeo seu atrás
+  conta e, no descanso, é pausado; sem véu. O vídeo seguinte do autoplay
+  só é aprendido com a extensão nova (a janela continua sua mesmo fora de foco).
+- Sem logout: o GNOME guarda o módulo pela URL, mas o Looking Glass (Alt+F2, `lg`) roda JS no
+  Shell. A linha de `tools/troca-sem-logout.txt` importa uma cópia do `extension.js` instalado
+  com nome novo e troca a instância da extensão (`_callExtensionDisable`/`_callExtensionEnable`).
+  Quem cola é você: o `Eval` por D-Bus fica bloqueado (não ligamos o modo inseguro).
+- O título do vídeo é aprendido também com ele pausado: pausar, sair da janela e dar play pelo
+  controle de mídia do GNOME não escapa.
+- ~~Em descanso, vídeo que já tocava na janela posta em foco é aprendido e pausado.~~ Trocado pelo D15.
+- Não medido: se o clique no véu dá foco à janela (pelo código do Mutter, sim; o clique virtual
+  não funciona no shell headless). Se der, a tela inteira aparece no segundo seguinte.
+- Furos que ficam: vídeo mudo fora de foco, embed em outro site, outro app (FreeTube, mpv) e
+  agente tocando vídeo numa janela sua.
+
+## D15. O descanso é só seu: a IA continua usando o site (26/12/2026)
+
+Pedido do usuário: a cota batida bloqueia ele, nunca a IA. A tela e o véu já não atrapalhavam o
+agente, mas a pausa sim: vídeo com título que você já tinha visto, ou tocado na janela em foco,
+era pausado mesmo quando quem deu play foi a IA.
+
+- No descanso só é pausado o vídeo que já contava como seu quando ele começou, ou que começou a
+  tocar até 5 s depois de teclado/mouse. O que começa sem você por perto é da IA e segue até acabar.
+- Pôr em foco uma janela onde a IA toca cobre a tela para você e não para o vídeo dela.
+- Medido (`tools/agent_rest_check.py`): YouTube real, em descanso e coberto; por CDP o agente buscou,
+  digitou, clicou, viu 6,0 s de vídeo em 6 s e tirou print da aba em 0,2 s. Nada foi pausado.
+- Furos: a IA dando play num vídeo que você já viu enquanto você digita é tomada por você (pausa).
+  IA que controla a tela inteira (não a aba) vê a tela de descanso.

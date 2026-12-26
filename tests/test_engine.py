@@ -7,6 +7,7 @@ from challenger import engine
 
 RULES = engine.default_rules()
 MIN, HOUR = 60, 3600
+YT_SESSION, YT_REST = (RULES["youtube.com"][k] * MIN for k in ("session_minutes", "rest_minutes"))
 
 
 def at(text: str) -> float:
@@ -19,13 +20,13 @@ def run(sites, rules, start, seconds, focused, human=True):
     now = start
     for i in range(seconds):
         now = start + i
-        engine.tick(sites, rules, now, focused, human)
+        engine.tick(sites, rules, now, {focused} if human else set())
     return now
 
 
 class DefaultRulesTest(unittest.TestCase):
     def test_default_rules(self):
-        want = {"youtube.com": (13, 22), "instagram.com": (7, 15), "tiktok.com": (7, 15), "pinterest.com": (7, 15)}
+        want = {"youtube.com": (15, 142), "instagram.com": (7, 15), "tiktok.com": (7, 15), "pinterest.com": (7, 15)}
         self.assertEqual({k: (r["session_minutes"], r["rest_minutes"]) for k, r in RULES.items()}, want)
         self.assertEqual(set(RULES["youtube.com"]["domains"]), {"youtube.com", "youtu.be", "m.youtube.com"})
         self.assertEqual(set(RULES["pinterest.com"]["domains"]), {"pinterest.com", "br.pinterest.com", "pin.it"})
@@ -132,26 +133,26 @@ class CountTest(unittest.TestCase):
         self.assertEqual(sites["youtube.com"]["used"], 10)
         self.assertEqual(sites["instagram.com"]["used"], 0)
 
-    def test_youtube_13_min_then_exactly_22_min(self):
+    def test_youtube_session_then_exact_rest(self):
         sites, t0 = {}, at("2026-11-21 10:00:00")
-        last = run(sites, RULES, t0, 13 * MIN, "youtube.com")
+        last = run(sites, RULES, t0, YT_SESSION, "youtube.com")
         st = engine.status(RULES, sites, "youtube.com", last)
         self.assertTrue(st.resting)
-        self.assertEqual(st.rest_until, last + 22 * MIN)
-        self.assertEqual(engine.status(RULES, sites, "youtube.com", last - 1 + 0.0).used, 13 * MIN)
+        self.assertEqual(st.rest_until, last + YT_REST)
+        self.assertEqual(engine.status(RULES, sites, "youtube.com", last - 1 + 0.0).used, YT_SESSION)
         # no descanso nada conta, mesmo com o site em foco e você olhando
-        engine.tick(sites, RULES, last + 22 * MIN - 1, "youtube.com", True)
-        self.assertTrue(engine.status(RULES, sites, "youtube.com", last + 22 * MIN - 1).resting)
-        self.assertEqual(sites["youtube.com"]["used"], 13 * MIN)
-        # libera exatamente 22 min depois, com sessão nova
-        engine.tick(sites, RULES, last + 22 * MIN, None, False)
-        st = engine.status(RULES, sites, "youtube.com", last + 22 * MIN)
+        engine.tick(sites, RULES, last + YT_REST - 1, {"youtube.com"})
+        self.assertTrue(engine.status(RULES, sites, "youtube.com", last + YT_REST - 1).resting)
+        self.assertEqual(sites["youtube.com"]["used"], YT_SESSION)
+        # libera exatamente no fim do descanso, com sessão nova
+        engine.tick(sites, RULES, last + YT_REST, set())
+        st = engine.status(RULES, sites, "youtube.com", last + YT_REST)
         self.assertFalse(st.resting)
         self.assertEqual(st.used, 0)
 
     def test_one_second_before_the_limit_is_still_active(self):
         sites, t0 = {}, at("2026-11-21 10:00:00")
-        last = run(sites, RULES, t0, 13 * MIN - 1, "youtube.com")
+        last = run(sites, RULES, t0, YT_SESSION - 1, "youtube.com")
         st = engine.status(RULES, sites, "youtube.com", last)
         self.assertFalse(st.resting)
         self.assertEqual(st.left, 1)
@@ -163,9 +164,9 @@ class CountTest(unittest.TestCase):
             last = run(sites, RULES, t0, 7 * MIN, key)
             self.assertTrue(engine.status(RULES, sites, key, last).resting, key)
             self.assertEqual(sites[key]["rest_until"], last + 15 * MIN)
-            engine.tick(sites, RULES, last + 15 * MIN - 1, key, True)
+            engine.tick(sites, RULES, last + 15 * MIN - 1, {key})
             self.assertTrue(engine.status(RULES, sites, key, last + 15 * MIN - 1).resting, key)
-            engine.tick(sites, RULES, last + 15 * MIN, key, True)
+            engine.tick(sites, RULES, last + 15 * MIN, {key})
             st = engine.status(RULES, sites, key, last + 15 * MIN)
             self.assertFalse(st.resting, key)
             self.assertEqual(st.used, 1)  # o tick que liberou já contou o 1º segundo da sessão nova
@@ -198,7 +199,7 @@ class RuleChangeTest(unittest.TestCase):
         self.assertEqual(engine.pending(cfg, "2026-11-21"), {"youtube.com": "alterada"})
         before = engine.rules_today(cfg, engine.day_of(at("2026-11-21 23:59:59")))
         after = engine.rules_today(cfg, engine.day_of(at("2026-11-22 00:00:00")))
-        self.assertEqual(before["youtube.com"]["session_minutes"], 13)
+        self.assertEqual(before["youtube.com"]["session_minutes"] * MIN, YT_SESSION)
         self.assertEqual(after["youtube.com"]["session_minutes"], 60)
         self.assertEqual(engine.pending(cfg, "2026-11-22"), {})
 
@@ -250,7 +251,7 @@ class RuleChangeTest(unittest.TestCase):
         wanted = engine.rules_wanted(cfg)
         wanted["youtube.com"] = {**wanted["youtube.com"], "session_minutes": 90}
         cfg = engine.change_rules(cfg, wanted, "2026-11-21")
-        wanted["youtube.com"] = {**wanted["youtube.com"], "session_minutes": 13}
+        wanted["youtube.com"] = {**wanted["youtube.com"], "session_minutes": RULES["youtube.com"]["session_minutes"]}
         cfg = engine.change_rules(cfg, wanted, "2026-11-21")
         self.assertIsNone(cfg["next"])
 
@@ -276,14 +277,14 @@ class RuleChangeTest(unittest.TestCase):
         wanted["youtube.com"] = {**wanted["youtube.com"], "session_minutes": 5}
         cfg = engine.change_rules(cfg, wanted, "2026-11-21")
         midnight = at("2026-11-22 00:00:00")
-        engine.tick(sites, engine.rules_today(cfg, engine.day_of(midnight)), midnight, None, False)
-        self.assertEqual(sites["youtube.com"]["rest_until"], midnight + 22 * MIN)
+        engine.tick(sites, engine.rules_today(cfg, engine.day_of(midnight)), midnight, set())
+        self.assertEqual(sites["youtube.com"]["rest_until"], midnight + YT_REST)
 
     def test_removed_site_keeps_its_rest_if_it_comes_back(self):
         sites, t0 = {}, at("2026-11-21 23:50:00")
         last = run(sites, RULES, t0, 7 * MIN, "instagram.com")
         without = {k: v for k, v in RULES.items() if k != "instagram.com"}
-        engine.tick(sites, without, last + 60, None, False)
+        engine.tick(sites, without, last + 60, set())
         self.assertEqual(sites["instagram.com"]["rest_until"], last + 15 * MIN)
         self.assertTrue(engine.status(RULES, sites, "instagram.com", last + 120).resting)
 

@@ -41,6 +41,12 @@ A cada segundo, o site ganha 1 s quando as duas coisas são verdade:
 - Os 30 s mudam em `~/.config/challenger/config.json`, chave `idle_seconds`.
 - Tela bloqueada não conta.
 
+**Vídeo seu fora de foco também conta.** Deu play e pôs uma janela pequena por cima, minimizou,
+trocou de aba ou abriu Picture-in-Picture: enquanto o vídeo toca, o tempo corre e a pílula mostra
+o site. "Seu" é o vídeo de uma janela que esteve em foco no site com você mexendo (o título do
+vídeo vem do MPRIS e casa com o título da janela). Vídeo que um agente pôs para tocar numa
+janela que você não usou não conta.
+
 ## Regras
 
 Cada site tem uma **sessão ativa** (tempo contado) e um **descanso** (pelo relógio, com ou sem
@@ -49,7 +55,7 @@ zerado.
 
 | Site | Domínios | Sessão ativa | Descanso |
 |---|---|---|---|
-| YouTube | `youtube.com`, `youtu.be`, `m.youtube.com` | 13 min | 22 min |
+| YouTube | `youtube.com`, `youtu.be`, `m.youtube.com` | 15 min | 2 h 22 min |
 | Instagram | `instagram.com` | 7 min | 15 min |
 | TikTok | `tiktok.com` | 7 min | 15 min |
 | Pinterest | `pinterest.com`, `br.pinterest.com`, `pin.it` | 7 min | 15 min |
@@ -81,6 +87,21 @@ tempo até liberar, a hora que libera e a pílula de tempo.
   teste: [antes](docs/prints/real-tela-cheia-antes.png) (Chrome de teste em tela cheia) e
   [com a tela de descanso](docs/prints/real-tela-cheia-descanso.png).
 - O navegador continua rodando por trás, intocado: os agentes seguem trabalhando.
+
+**Fora de foco: véu em toda janela do site.** Com o site em descanso, cada janela dele, em foco ou
+não, ganha um véu escuro desenhado pelo próprio GNOME por cima do conteúdo. A janela que está na
+frente continua na frente e usável; o véu acompanha a janela ao mover e redimensionar, e aparece
+também na visão geral (Super) e no Alt+Tab. Por baixo o navegador segue desenhando (medido: 300
+quadros em 5 s sob o véu), então os agentes seguem trabalhando.
+
+**Vídeo seu tocando com o site em descanso é pausado**, onde estiver: aba de fundo, atrás de outra
+janela, minimizado ou em Picture-in-Picture. Dar play de novo pausa no segundo seguinte. A tela
+fica livre.
+
+**O descanso é só seu: a IA continua usando o site.** Com a sua cota batida, o agente navega, clica,
+digita, vê vídeo e tira print da aba por baixo da tela (medido no YouTube real com
+`tools/agent_rest_check.py`). No descanso só é pausado o vídeo que já contava como seu ou que
+começou até 5 s depois de teclado ou mouse.
 
 ## A pílula
 
@@ -115,8 +136,10 @@ O instalador:
 1. Usa o Python do sistema com PyGObject e GTK, que já vêm no Ubuntu. Nada de pip.
 2. Cria o comando `~/.local/bin/challenger`, o atalho **Challenger** no menu e o ícone.
 3. Instala a extensão do GNOME `challenger@luiz-nast.github.io`, que diz qual janela está em
-   foco. No Wayland, só o GNOME sabe isso. Ela liga no próximo login; até lá o Challenger usa a
-   extensão do Maverick, se estiver instalada.
+   foco e quais janelas existem, e desenha o véu. No Wayland, só o GNOME sabe isso. Ela liga no
+   próximo login, e cada versão nova também só vale depois de sair e entrar na sessão. Até lá
+   (com a extensão antiga, ou a do Maverick) o vídeo seu atrás de outra janela conta e cobre a
+   é pausado no descanso, mas sem véu e sem contar o vídeo seguinte do autoplay.
 4. Instala e liga o serviço `challenger.service` (systemd do usuário), que **inicia sozinho com a
    sessão**.
 
@@ -131,6 +154,13 @@ Comandos:
 | `journalctl --user -u challenger -f` | log ao vivo |
 | `./install.sh --remove` | desinstala (seus dados ficam) |
 
+**Extensão nova sem sair da sessão** (sair derruba o Chrome dos agentes): depois do
+`./install.sh`, aperte Alt+F2, digite `lg`, cole na aba Evaluator a linha de
+[`tools/troca-sem-logout.txt`](tools/troca-sem-logout.txt) e aperte Enter (resposta `1` = ativa;
+Esc fecha). Ela importa o `extension.js` instalado por um nome novo (o GNOME guarda o antigo em
+cache) e troca a extensão em funcionamento. Testado num GNOME Shell à parte
+(`tools/veil_check.py --troca`).
+
 
 ## Testes
 
@@ -144,16 +174,24 @@ CHALLENGER_REAL=1 /usr/bin/python3 -m pytest -v tests/integration
 
 Os de lógica usam relógio falso, presença falsa e foco falso. Os de integração (tela desbloqueada)
 usam o GNOME real, a extensão do GNOME real, a tela de descanso real e um Chrome e um Firefox
-de teste, com perfil temporário, abrindo páginas locais.
+de teste, com perfil temporário, abrindo páginas locais. O véu é testado com a extensão do
+repositório num GNOME Shell headless à parte (`tools/veil_check.py`), sem sair da sua sessão.
 
 ## Limites conhecidos
 
 - Quem tem acesso à conta pode parar o serviço, editar os arquivos ou mudar o relógio. O objetivo é
   atrito, não uma tranca.
-- Vídeo **mudo** assistido sem tocar em nada por 30 s pode parar de contar (vídeo sem som pode não aparecer no MPRIS).
-- Agente que dá play em vídeo com som, ou você mexendo no mouse enquanto o agente usa o site em
-  foco: conta como você.
-- O som de um vídeo em descanso continua por baixo da tela: pausar mexeria na página do agente.
+- Vídeo **mudo** não aparece no MPRIS: em foco, para de contar depois de 30 s sem mexer; fora
+  de foco, não conta. No descanso, o véu cobre do mesmo jeito.
+- No descanso, a IA que dá play num vídeo que você já viu bem na hora em que você está mexendo no
+  computador é tomada por você (o vídeo pausa). IA que controla a tela inteira, e não a aba, vê a
+  tela de descanso.
+- Agente que dá play em vídeo com som no site em foco, ou numa janela sua (a mesma janela do
+  Chrome em que você assistia), ou você mexendo no mouse enquanto o agente usa o site em foco:
+  conta como você.
+- O áudio não é cortado: o WirePlumber grava o mudo do Chrome, e um mudo esquecido deixaria o
+  Chrome mudo para sempre. No lugar, o vídeo seu é pausado.
+- Vídeo do site embutido em outro site, ou num app (FreeTube, mpv): não conta.
 - O site é reconhecido pelo título da janela. Se um site mudar o formato do título, ajuste em
   `challenger/engine.py` (há testes com os títulos de hoje).
 - YouTube Music e YouTube Studio não contam: o título é "YouTube Music"/"YouTube Studio", não

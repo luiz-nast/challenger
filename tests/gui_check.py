@@ -20,6 +20,8 @@ from gi.repository import Adw, Gio, GLib, Gtk  # noqa: E402
 from challenger import engine, gui, store  # noqa: E402
 
 gui.daemon_running = lambda: True
+YT_MIN = engine.default_rules()["youtube.com"]["session_minutes"]
+YT = engine.fmt(YT_MIN * 60)  # "15:00"
 now = time.time()
 store.save_state({"sites": {"youtube.com": {"used": 734, "rest_until": 0},
                             "instagram.com": {"used": 420, "rest_until": now + 612}},
@@ -56,11 +58,11 @@ class App(gui.App):
         today = engine.day_of(time.time())
         check(list(win.rows) == ["youtube.com", "instagram.com", "tiktok.com", "pinterest.com"], "quatro sites padrão")
         yt, ig = win.rows["youtube.com"], win.rows["instagram.com"]
-        check(yt.time.get_text() == "12:14 / 13:00", f"YouTube usado/sessão ({yt.time.get_text()})")
-        check(yt.get_subtitle() == "Ativo, restam 00:46", f"YouTube ativo ({yt.get_subtitle()})")
+        check(yt.time.get_text() == f"12:14 / {YT}", f"YouTube usado/sessão ({yt.time.get_text()})")
+        check(yt.get_subtitle() == f"Ativo, restam {engine.fmt(YT_MIN * 60 - 734)}", f"YouTube ativo ({yt.get_subtitle()})")
         check(ig.get_subtitle().startswith("Descanso até"), f"Instagram em descanso ({ig.get_subtitle()})")
         check(ig.time.get_text().startswith("libera em 10:"), f"Instagram tempo restante ({ig.time.get_text()})")
-        check(win.pill.get_text() == "YouTube 12:14 / 13:00", "pílula com o site em foco")
+        check(win.pill.get_text() == f"YouTube 12:14 / {YT}", "pílula com o site em foco")
         check(win.pill.has_css_class("pill") and win.pill.has_css_class("idle"), "pílula cinza com ninguém mexendo")
         check(win.presence_label.get_text() == "ninguém mexendo", "presença discreta: ninguém mexendo")
         check(not win.banner_focus.get_revealed(), "sem aviso de extensão (Maverick respondeu)")
@@ -73,8 +75,8 @@ class App(gui.App):
             pump(0.3)
         pump(1.2)
         cfg = store.load_config()
-        check(engine.rules_wanted(cfg)["youtube.com"]["session_minutes"] == 18,
-              f"5 cliques no + gravam 18 ({engine.rules_wanted(cfg)['youtube.com']['session_minutes']})")
+        check(engine.rules_wanted(cfg)["youtube.com"]["session_minutes"] == YT_MIN + 5,
+              f"5 cliques no + gravam {YT_MIN + 5} ({engine.rules_wanted(cfg)['youtube.com']['session_minutes']})")
         # dois sites editados em seguida: os dois ficam
         win.edit("youtube.com", 30, 22)
         win.edit("instagram.com", 7, 30)
@@ -94,7 +96,8 @@ class App(gui.App):
         yt.session.set_value(45)
         pump(1.2)
         cfg = store.load_config()
-        check(engine.rules_today(cfg, today)["youtube.com"]["session_minutes"] == 13, "hoje continua 13 min")
+        yt_now = engine.default_rules()["youtube.com"]["session_minutes"]
+        check(engine.rules_today(cfg, today)["youtube.com"]["session_minutes"] == yt_now, f"hoje continua {yt_now} min")
         check(engine.rules_today(cfg, engine.next_day(today))["youtube.com"]["session_minutes"] == 45, "amanhã 45 min")
         pump(1.2)
         check(win.banner_pending.get_revealed(), "aviso: vale a partir de amanhã")

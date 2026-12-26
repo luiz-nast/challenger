@@ -38,6 +38,13 @@ def _check() -> int:
     print(f"janela: {f.wm_class!r} {f.title!r}")
     print(f"navegador: {engine.is_browser(f.wm_class, f.title)}  site: {engine.site_for_window(f.wm_class, f.title, rules)}")
     print(f"presença: {presence.sample(store.load_config()['idle_seconds'])}")
+    wins = focus.windows()
+    if wins is None:
+        print("outras janelas: a extensão carregada não lista (saia e entre na sessão)")
+    for _, cls, title in wins or ():
+        if site := engine.site_for_window(cls, title, rules):
+            print(f"janela de {site}: {title!r}")
+    print(f"mídia (título, tocando): {presence.browser_media()}")
     return 0
 
 

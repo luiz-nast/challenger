@@ -33,6 +33,25 @@ setInterval(() => fetch('/ping?id=' + id + '&href=' + encodeURIComponent(locatio
 PAGES = {"/yt": "Vídeo de teste - YouTube", "/ig": "Login • Instagram", "/news": "Notícias de teste - Jornal",
          "/full": "Tela cheia de teste - YouTube"}
 SHOTS = Path(tempfile.gettempdir()) / "challenger-prints-reais"
+AUDIO_TITLE = "Teste de pausa do Challenger"
+# Áudio em silêncio com título próprio na sessão de mídia: aparece no MPRIS sem tocar nada.
+AUDIO_PAGE = f"""<!doctype html><meta charset="utf-8"><title>{AUDIO_TITLE}</title>
+<audio src="/silencio.wav" loop autoplay></audio><script>
+navigator.mediaSession.metadata = new MediaMetadata({{title: "{AUDIO_TITLE}"}});
+</script>"""
+
+
+def silence_wav(seconds=60, rate=8000):  # mídia curta (até 5 s) não ganha sessão de mídia
+    import io
+    import wave
+
+    out = io.BytesIO()
+    with wave.open(out, "wb") as w:
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(rate)
+        w.writeframes(b"\0\0" * rate * seconds)
+    return out.getvalue()
 
 
 def pause_real_service(cls):
@@ -64,6 +83,14 @@ class Handler(http.server.BaseHTTPRequestHandler):
             q = {k: v[0] for k, v in parse_qs(query).items()}
             self.server.pings.append((time.monotonic(), q))
             body = b"ok"
+        elif path == "/silencio.wav":
+            self.send_response(200)
+            self.send_header("Content-Type", "audio/wav")
+            self.end_headers()
+            self.wfile.write(silence_wav())
+            return
+        elif path == "/audio":
+            body = AUDIO_PAGE.encode()
         else:
             self.server.hits[path] = self.server.hits.get(path, 0) + 1
             body = PAGE.format(title=PAGES.get(path, "?"), bg="#ff00ff" if path == "/full" else "#eee").encode()
@@ -89,12 +116,14 @@ def wait_for(cond, timeout=20.0, step=0.25):
 class Browser:
     """Um navegador de teste com perfil temporário, num grupo de processos próprio."""
 
-    def __init__(self, kind, url, fullscreen=False):
+    def __init__(self, kind, url, fullscreen=False, autoplay=False):
         self.kind = kind
         if kind == "chrome":
             self.profile = tempfile.mkdtemp(prefix="challenger-chrome-")
             cmd = ["google-chrome", f"--user-data-dir={self.profile}", "--no-first-run", "--no-default-browser-check",
                    "--disable-sync", "--password-store=basic", "--new-window", url]
+            if autoplay:
+                cmd.insert(1, "--autoplay-policy=no-user-gesture-required")
             if fullscreen:
                 cmd.insert(1, "--start-fullscreen")
         else:  # Firefox snap só enxerga o perfil dentro de ~/snap/firefox/common
@@ -202,6 +231,45 @@ class RealEnvironmentTest(unittest.TestCase):
         who = presence.sample(store.load_config()["idle_seconds"])
         self.assertIn(who, {"mexendo", "video", "ausente"})
         print(f"\n  presença real: ocioso {idle:.1f} s, mídia tocando: {playing}, leitura: {who}")
+
+
+class NestedShellTest(unittest.TestCase):
+    @unittest.skipUnless(REAL, "teste real: CHALLENGER_REAL=1")
+    def test_veil_in_headless_shell(self):
+        """A extensão do repositório num gnome-shell à parte: véu, empilhamento, quadros e prazo."""
+        r = subprocess.run(["/usr/bin/python3", str(Path(__file__).parents[2] / "tools" / "veil_check.py")],
+                           capture_output=True, text=True, timeout=240)
+        self.assertEqual(r.returncode, 0, r.stdout[-3000:] + r.stderr[-2000:])
+
+    @unittest.skipUnless(REAL, "teste real: CHALLENGER_REAL=1")
+    def test_swap_without_logout(self):
+        """A extensão do último commit carregada; a linha do Looking Glass põe a nova no lugar."""
+        r = subprocess.run(["/usr/bin/python3", str(Path(__file__).parents[2] / "tools" / "veil_check.py"), "--troca"],
+                           capture_output=True, text=True, timeout=240)
+        self.assertEqual(r.returncode, 0, r.stdout[-3000:] + r.stderr[-2000:])
+
+
+class PauseTest(unittest.TestCase):
+    """`presence.pause` num Chrome de teste de verdade: só o título pedido é pausado."""
+
+    @classmethod
+    def setUpClass(cls):
+        if REAL:
+            pause_real_service(cls)  # o Challenger de verdade pausaria um título que aprendeu
+
+    @unittest.skipUnless(REAL, "teste real: CHALLENGER_REAL=1")
+    def test_pause_only_the_given_title(self):
+        server = Server()
+        self.addCleanup(server.shutdown)
+        b = Browser("chrome", server.url("/audio"), autoplay=True)
+        self.addCleanup(b.close)
+        playing = lambda: (AUDIO_TITLE, True) in presence.browser_media()  # noqa: E731
+        self.assertTrue(wait_for(playing, timeout=30), f"o MPRIS não mostrou o teste: {presence.browser_media()}")
+        self.assertEqual(presence.pause({"Outro vídeo qualquer"}), [])
+        time.sleep(1)
+        self.assertTrue(playing(), "pausou um título que não foi pedido")
+        self.assertEqual(presence.pause({AUDIO_TITLE}), [AUDIO_TITLE])
+        self.assertTrue(wait_for(lambda: (AUDIO_TITLE, False) in presence.browser_media(), timeout=5))
 
 
 class FixedPresence:
@@ -337,7 +405,9 @@ class RealBrowsersTest(unittest.TestCase):
             w, h, n, stride, data = (pix.get_width(), pix.get_height(), pix.get_n_channels(), pix.get_rowstride(),
                                      pix.get_pixels())
             return out, [tuple(data[y * stride + x * n:y * stride + x * n + 3])
-                         for x, y in ((w // 2, h // 2), (w // 4, h - 20), (w // 2, 5))]
+                         # topo à esquerda: avisos do GNOME (como o do Motor, extensão de política
+                         # do Chrome que roda até no perfil de teste) aparecem no topo, ao centro
+                         for x, y in ((w // 2, h // 2), (w // 4, h - 20), (w // 8, 5))]
 
         b = Browser("chrome", self.server.url("/full"), fullscreen=True)
         self.addCleanup(b.close)

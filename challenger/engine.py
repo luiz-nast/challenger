@@ -284,9 +284,9 @@ def status(rules: dict, sites: dict, key: str, now: float) -> SiteStatus:
     return SiteStatus(key, rule["name"], used, session, left, until if left else 0)
 
 
-def tick(sites: dict, rules: dict, now: float, focused: str | None, human: bool) -> bool:
+def tick(sites: dict, rules: dict, now: float, counted: set[str]) -> bool:
     """Um segundo de relógio. Libera descansos vencidos (sessão nova, contador zerado),
-    soma 1 s ao site em foco se for você usando e ele estiver ativo, e põe em
+    soma 1 s a cada site em `counted` (você usando) que estiver ativo, e põe em
     descanso quem chegou ao limite. Devolve True se o estado mudou."""
     changed = False
     for key, rule in rules.items():
@@ -294,7 +294,7 @@ def tick(sites: dict, rules: dict, now: float, focused: str | None, human: bool)
         if st["rest_until"] and now >= st["rest_until"]:
             st.update(used=0, rest_until=0)
             changed = True
-        if key == focused and human and not st["rest_until"]:
+        if key in counted and not st["rest_until"]:
             st["used"] += 1
             changed = True
         if not st["rest_until"] and st["used"] >= rule["session_minutes"] * 60:

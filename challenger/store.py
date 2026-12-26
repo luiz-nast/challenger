@@ -79,7 +79,9 @@ def load_state() -> dict:
              for k, v in sites.items() if isinstance(v, dict)
              and all(type(v.get(f, 0)) in (int, float) for f in ("used", "rest_until"))}
     live = data.get("live") if isinstance(data.get("live"), dict) else {}
-    return {"sites": sites, "live": live}
+    heard = data.get("heard") if isinstance(data.get("heard"), dict) else {}
+    heard = {t: k for t, k in heard.items() if isinstance(k, str)}  # título do vídeo seu -> site
+    return {"sites": sites, "live": live, "heard": heard}
 
 
 def save_state(state: dict) -> None:

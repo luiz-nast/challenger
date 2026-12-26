@@ -23,7 +23,7 @@ TITLE = "Never Gonna Give You Up - YouTube - Google Chrome"
 sites = {}
 cases = {
     "engine.site_for_window": (lambda: engine.site_for_window("google-chrome", TITLE, RULES), 20000),
-    "engine.tick": (lambda: engine.tick(sites, RULES, time.time(), "youtube.com", True), 20000),
+    "engine.tick": (lambda: engine.tick(sites, RULES, time.time(), {"youtube.com"}), 20000),
     "engine.status": (lambda: engine.status(RULES, sites, "youtube.com", time.time()), 20000),
     "store.save_state": (lambda: store.save_state({"sites": sites, "live": {}}), 500),
     "store.load_config": (store.load_config, 2000),

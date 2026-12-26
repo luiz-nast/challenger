@@ -1,5 +1,7 @@
 """Daemon. A cada segundo: janela em foco → site da lista? → tem gente? → conta 1 s;
-desenha a pílula e, com o site em descanso, a tela de descanso.
+desenha a pílula e, com o site em descanso, a tela de descanso. Fora de foco: vídeo seu
+tocando (atrás de outra janela, minimizado, em outra aba, em Picture-in-Picture) também conta,
+e no descanso é pausado; toda janela de site em descanso ganha o véu da extensão.
 
 Duas linhas de execução, como no Maverick: a de trabalho pergunta ao D-Bus
 (podem demorar); a principal só desenha a partir do último retrato, num relógio próprio.
@@ -22,6 +24,7 @@ HIDE_AFTER_SECONDS = 2  # a pílula fica 2 s com o último conteúdo, como no Ma
 STALE_SECONDS = 5  # linha de trabalho travada: a tela de descanso sai para não prender o desktop
 HUNG_SECONDS = 10  # linha de desenho travada com a tela por cima: o daemon sai e o systemd religa
 SLOW_SECONDS = 1.5
+PLAY_SECONDS = 5  # no descanso, vídeo que começa sem teclado/mouse há mais que isso: foi a IA que deu play
 RENDER_MS = 250
 
 
@@ -34,11 +37,20 @@ class Snapshot:
 
 
 class Daemon:
-    def __init__(self, ui: bool = True, get_focus=focus.get, presence=None, clock=time.time) -> None:
+    def __init__(self, ui: bool = True, get_focus=focus.get, presence=None, clock=time.time,
+                 windows=focus.windows, media=presence_mod.browser_media, veil=focus.veil,
+                 pause=presence_mod.pause) -> None:
         self.config, self._config_mtime = store.load_config(), self._config_stamp()
         self.state = store.load_state()
         self.get_focus, self.clock = get_focus, clock
         self.presence = presence or presence_mod.sample  # presence(limite) -> "mexendo"/"video"/"ausente"
+        self.windows, self.media, self.veil, self.pause = windows, media, veil, pause
+        self._veiled = False
+        self._mine: dict[int, str] = {}  # janelas suas: id -> site (estiveram em foco nele com teclado/mouse)
+        self._heard: dict[str, str] = self.state["heard"]  # título do vídeo (MPRIS) visto numa janela sua -> site
+        self._on: set[str] | None = None  # títulos tocando agora, seus ou não (None: antes do primeiro ciclo)
+        self._new: set[str] = set()  # os que começaram a tocar neste ciclo
+        self._free: set[str] = set()  # vídeos da IA tocando: nunca pausados no descanso
         self.pill = self.cover = None
         if ui:
             from .overlay import Cover, Pill  # GTK só quando há tela
@@ -73,20 +85,35 @@ class Daemon:
         if f.wm_class.lower() == store.OWN_WM_CLASS and self.snapshot:  # clique na própria tela: nada mudou
             f = self._last_focus
         self._last_focus = f
-        site = engine.site_for_window(f.wm_class, f.title, rules) if f.source and not f.locked else None
-        before = engine.status(rules, self.state["sites"], site, now) if site else None
+        sites, seen = self.state["sites"], f.source and not f.locked
+        site = engine.site_for_window(f.wm_class, f.title, rules) if seen else None
+        before = engine.status(rules, sites, site, now) if site else None
         who = self.presence(self.config["idle_seconds"]) if before and not before.resting else "repouso"
         counting = bool(site) and who in COUNTS
-        changed = engine.tick(self.state["sites"], rules, now, site, counting)
-        after = engine.status(rules, self.state["sites"], site, now) if site else None
+        # Janela sua: em foco com você mexendo; em descanso ela já está coberta, quem a pôs em foco foi você.
+        yours = who == "mexendo" or bool(before and before.resting)
+        known = set(self._heard)
+        media = self._listen()
+        listed, heard = self._media(rules, f, yours, media) if seen else ([], {})
+        playing = set(heard.values())
+        counted = ({site} if counting else set()) | playing
+        changed = engine.tick(sites, rules, now, counted)
+        after = engine.status(rules, sites, site, now) if site else None
+        self._veil(rules, now, listed)
+        # Vídeo seu de site em descanso, tocando onde for (aba de fundo, atrás, PiP): pausa.
+        if rest := self._yours_in_rest(rules, now, heard, known):
+            log.info("Pausado (site em descanso): %s", self.pause(rest))
         live = {"focus": site, "presence": who, "source": f.source}
-        if changed or live != self.state.get("live"):
+        if changed or live != self.state.get("live") or len(self._heard) != len(known):
             self.state["live"] = live
             store.save_state(self.state)
-        if (event := (site, who, after.resting if after else None, f.source)) != self._last_log:
-            log.info("foco=%s presença=%s descanso=%s extensão=%s", *event)
+        if (event := (site, who, after.resting if after else None, f.source, sorted(playing))) != self._last_log:
+            log.info("foco=%s presença=%s descanso=%s extensão=%s tocando=%s", *event)
             self._last_log = event
-        self.snapshot = Snapshot(time.monotonic(), after, counting)
+        # Sem site em foco, a pílula mostra o site que conta por trás: você sabe que o tempo corre.
+        behind = [st for k in sorted(playing) if not (st := engine.status(rules, sites, k, now)).resting]
+        shown = after or (behind[0] if behind else None)
+        self.snapshot = Snapshot(time.monotonic(), shown, bool(shown) and shown.key in counted)
         if self._threaded:
             from gi.repository import GLib
 
@@ -94,6 +121,53 @@ class Daemon:
         else:
             self.render()
         return self.snapshot
+
+    def _listen(self) -> list[tuple[str, bool]]:
+        """Mídia dos navegadores agora. Anota de quem é cada vídeo que acabou de começar: sem
+        teclado/mouse por perto, foi a IA (até com a tela bloqueada)."""
+        # Título curto casaria com tudo (os espaços já vêm normalizados, como no título da aba).
+        media = [(t, on) for t, on in self.media() if len(t) >= 4]
+        on = {t for t, playing in media if playing}
+        self._new, self._on = on - self._on if self._on is not None else set(), on
+        if self._new and self.presence(PLAY_SECONDS) != "mexendo":
+            self._free |= self._new
+        self._free &= on
+        return media
+
+    def _media(self, rules: dict, f: focus.Focus, yours: bool, media: list) -> tuple[list, dict]:
+        """Janelas de sites da lista (id, site, título) e os vídeos seus tocando agora (título -> site).
+
+        Janela sua: esteve em foco no site com você (`yours`); a de um agente não é. O título do
+        vídeo (MPRIS) visto numa janela sua fica guardado: tocando depois por trás, minimizado,
+        em outra aba ou em Picture-in-Picture, ainda é seu."""
+        wins = self.windows()
+        # Extensão antiga (até o próximo login): só a janela em foco (id 0) ensina o título; sem véu.
+        listed = [(wid, key, title) for wid, cls, title in (wins if wins is not None else [(0, f.wm_class, f.title)])
+                  if (key := engine.site_for_window(cls, title, rules))]
+        self._mine = {wid: key for wid, key, title in listed
+                      if self._mine.get(wid) == key or (yours and title == f.title)}
+        # Aprende também com o vídeo pausado: depois ele volta a tocar pelo controle de mídia do GNOME.
+        for wid, key, title in listed:
+            if wid in self._mine:
+                self._heard.update({t: key for t, _ in media if t in " ".join(title.split())})
+        return listed if wins is not None else [], {t: self._heard[t] for t, on in media if on and t in self._heard}
+
+    def _yours_in_rest(self, rules: dict, now: float, heard: dict, known: set[str]) -> set[str]:
+        """Dos vídeos tocando de sites em descanso, os que são seus (para pausar). O descanso é só seu:
+        a IA continua usando o site. É dela o que começou a tocar sem teclado/mouse por perto, mesmo
+        que você já tenha visto esse vídeo, e o que já tocava antes de você pôr a janela em foco."""
+        rest = {t for t, k in heard.items() if engine.status(rules, self.state["sites"], k, now).resting}
+        self._free -= heard.keys() - rest  # contou na sua sessão (autoplay, por exemplo): é seu
+        self._free |= rest - known - self._new
+        return rest - self._free
+
+    def _veil(self, rules: dict, now: float, listed: list) -> None:
+        """Véu em cada janela de site em descanso, em foco ou não; renovado a cada segundo."""
+        veils = [(wid, f"{st.name} em descanso\nLibera às {engine.fmt_clock(st.rest_until)}")
+                 for wid, key, _ in listed if (st := engine.status(rules, self.state["sites"], key, now)).resting]
+        if veils or self._veiled:
+            self.veil(veils)
+            self._veiled = bool(veils)
 
     def render(self) -> bool:
         """Só na linha principal. Site em descanso em foco: cobre a tela, e continua coberta
@@ -179,5 +253,7 @@ class Daemon:
             worker.join(timeout=3)
             if not worker.is_alive():
                 store.save_state(self.state)
+                if self._veiled:
+                    self.veil([])
             log.info("Encerrado; estado salvo")
         return 0

@@ -11,6 +11,7 @@ from challenger.focus import Focus
 
 CHROME, FIREFOX = "google-chrome", "firefox_firefox"
 MIN, HOUR = 60, 3600
+YT = engine.default_rules()["youtube.com"]["session_minutes"] * MIN  # sessão do YouTube
 
 
 class FakePresence:
@@ -65,8 +66,29 @@ class Harness:
     def __init__(self, who="mexendo", clock=None):
         self.focus = Focus("challenger", "", "")
         self.who, self.clock = FakePresence(who), clock or FakeClock()
-        self.d = Daemon(ui=False, get_focus=lambda: self.focus, presence=self.who, clock=self.clock)
+        # Outras janelas (id, wm_class, título), mídia tocando e pausada (títulos), véus pedidos à extensão.
+        self.behind, self.titles, self.paused, self.veils, self.listing = [], [], [], [], True
+        self.pauses = []  # títulos que o daemon mandou pausar
+        self.d = Daemon(ui=False, get_focus=lambda: self.focus, presence=self.who, clock=self.clock,
+                        windows=self._windows, veil=self.veils.append, pause=self._pause,
+                        media=lambda: [(t, True) for t in self.titles] + [(t, False) for t in self.paused])
         self.d.pill, self.d.cover = StubPill(), StubCover()
+
+    def _pause(self, titles):
+        """O player pausa: o título sai de `titles` e vai para `paused`."""
+        done = [t for t in self.titles if t in titles]
+        self.titles = [t for t in self.titles if t not in titles]
+        self.paused += done
+        self.pauses.append(sorted(titles))
+        return done
+
+    def _windows(self):
+        """`behind` e a janela em foco (id 1, se ela não for uma das de `behind`)."""
+        if not self.listing:
+            return None
+        f = self.focus
+        mine = [] if any(t == f.title for *_, t in self.behind) else [(1, f.wm_class, f.title)]
+        return [*self.behind, *mine]
 
     def window(self, wm_class, title):
         self.focus = Focus("challenger", wm_class, title)
@@ -106,7 +128,7 @@ class StoreTest(unittest.TestCase):
         Harness().run(1)  # o daemon sobe com o padrão
 
     def test_default_rules_change_reaches_running_daemon(self):
-        """Sem config.json, mudar as regras padrão (como o YouTube 13/22) vale sem reiniciar."""
+        """Sem config.json, mudar as regras padrão (como o YouTube 15 min / 2 h 22) vale sem reiniciar."""
         import json
         import os
         from unittest import mock
@@ -286,7 +308,7 @@ class RestAndOverlayTest(unittest.TestCase):
     def test_rest_survives_restart(self):
         h = Harness()
         h.window(CHROME, "Vídeo - YouTube - Google Chrome")
-        h.run(13 * MIN)
+        h.run(YT)
         until = h.d.state["sites"]["youtube.com"]["rest_until"]
         self.assertGreater(until, 0)
         # reinício do app 10 min depois: o descanso continua, com o mesmo fim
@@ -297,7 +319,7 @@ class RestAndOverlayTest(unittest.TestCase):
         h2.run(1)
         self.assertEqual(h2.d.state["sites"]["youtube.com"]["rest_until"], until)
         self.assertTrue(h2.d.cover.visible)
-        self.assertEqual(h2.used("youtube.com"), 13 * MIN)
+        self.assertEqual(h2.used("youtube.com"), YT)
         # e libera na hora certa, depois do reinício
         h2.clock.now = until
         h2.run(1)
@@ -318,6 +340,211 @@ class RestAndOverlayTest(unittest.TestCase):
         self.assertGreater(h.d.state["sites"]["instagram.com"]["rest_until"], 0)
         self.assertTrue(h.d.cover.visible)
 
+
+class BehindTest(unittest.TestCase):
+    """A brecha: vídeo tocando numa janela à vista, atrás de uma janela pequena em foco."""
+
+    YT = "(3) Vídeo legal - YouTube - Google Chrome"
+
+    def setUp(self):
+        fresh()
+
+    def behind_youtube(self, h, playing=True, mine=True):
+        """YouTube na janela 2. `mine`: você deu play nela (em foco, mexendo) antes da janela pequena."""
+        h.behind = [(2, CHROME, self.YT)]
+        h.titles = ["Vídeo legal"] if playing else []
+        if mine:
+            h.window(CHROME, self.YT)
+            h.run(1)
+        h.window("org.gnome.TextEditor", "notas.txt")
+
+    def test_your_video_behind_small_window_counts_and_shows_pill(self):
+        h = Harness()
+        self.behind_youtube(h)
+        h.who.state = "ausente"  # só assistindo
+        h.run(5)
+        self.assertEqual(h.used("youtube.com"), 6)
+        self.assertTrue(h.d.pill.visible)
+        self.assertEqual((h.d.pill.text, h.d.pill.state), (f"YouTube 00:06 / {engine.fmt(YT)}", "playing"))
+        self.assertFalse(h.d.cover.visible)
+
+    def test_agent_video_or_other_media_does_not_count(self):
+        h = Harness()
+        self.behind_youtube(h, mine=False)  # agente deu play no YouTube atrás do editor
+        h.run(5)
+        self.behind_youtube(h, playing=False)  # sua janela do YouTube, mas o que toca é outra coisa
+        h.titles = ["Música boa"]
+        h.run(5)
+        self.assertEqual(h.used("youtube.com"), 1)  # só o segundo em que você estava nela
+        self.assertEqual(h.veils, [])
+
+    def test_your_video_keeps_counting_in_other_tab_minimized_or_pip(self):
+        h = Harness(who="ausente")
+        h.who.state = "mexendo"
+        self.behind_youtube(h)
+        h.who.state = "ausente"
+        h.behind = [(2, CHROME, "Notícias - G1 - Google Chrome"), (3, CHROME, "Picture in picture")]
+        h.run(5)
+        self.assertEqual(h.used("youtube.com"), 6)
+
+    def test_rest_pauses_your_video_and_veils_every_window(self):
+        h = Harness()
+        self.behind_youtube(h)
+        h.run(YT)
+        self.assertEqual(h.used("youtube.com"), YT)
+        until = h.d.state["sites"]["youtube.com"]["rest_until"]
+        text = f"YouTube em descanso\nLibera às {engine.fmt_clock(until)}"
+        self.assertEqual(h.veils[-1], [(2, text)])
+        self.assertEqual(h.pauses, [["Vídeo legal"]])  # no segundo em que o descanso começou
+        self.assertEqual(h.titles, [])
+        self.assertFalse(h.d.cover.visible)  # em foco está o editor: a tela fica livre, o véu fica
+        h.titles = ["Vídeo legal"]  # dá play de novo (tecla ⏯ ou controle de mídia do GNOME)
+        h.run(1)
+        self.assertEqual((h.titles, len(h.pauses)), ([], 2))
+        calls = len(h.veils)
+        h.run(3)
+        self.assertEqual(len(h.veils), calls + 3)  # renovado a cada segundo (a extensão tira em 5 s sem pedido)
+        self.assertEqual(h.veils[-1], [(2, text)])
+        h.window(CHROME, self.YT)  # você clica nela: tela inteira
+        h.run(1)
+        self.assertTrue(h.d.cover.visible)
+        h.window("org.gnome.TextEditor", "notas.txt")
+        h.clock.now = until
+        h.run(1)
+        self.assertEqual(h.veils[-1], [])  # acabou o descanso: véu sai, com um pedido só
+        h.run(3)
+        self.assertEqual(h.veils.count([]), 1)
+
+    def test_agent_video_in_rest_gets_veil_but_is_never_paused(self):
+        h = Harness()
+        h.window(CHROME, "Vídeo - YouTube - Google Chrome")
+        h.run(YT)  # você usou o YouTube até o descanso
+        self.behind_youtube(h, mine=False)  # depois um agente toca um vídeo atrás do editor
+        h.run(3)
+        self.assertEqual(h.veils[-1][0][0], 2)
+        self.assertEqual((h.pauses, h.titles), ([], ["Vídeo legal"]))
+        self.assertFalse(h.d.cover.visible)
+
+    def test_switching_tab_in_that_window_lifts_its_veil(self):
+        h = Harness()
+        self.behind_youtube(h, playing=False)
+        h.window(CHROME, self.YT)
+        h.run(YT)
+        self.assertEqual(h.veils[-1][0][0], 2)
+        h.behind = [(2, CHROME, "Notícias - G1 - Google Chrome")]  # Ctrl+Tab nela
+        h.window(CHROME, "Notícias - G1 - Google Chrome")
+        h.run(1)
+        self.assertEqual(h.veils[-1], [])
+        self.assertFalse(h.d.cover.visible)
+
+    def test_short_media_title_is_ignored(self):
+        h = Harness()
+        self.behind_youtube(h, playing=False)
+        h.titles = ["a"]  # casaria com qualquer título
+        h.run(5)
+        self.assertEqual(h.used("youtube.com"), 1)
+
+    def test_old_extension_learns_from_the_focused_window_without_veil(self):
+        """Extensão do Maverick ou do Challenger antes do novo login: só a janela em foco é vista,
+        mas ela basta para aprender o título; o vídeo atrás conta e é pausado no descanso."""
+        h = Harness()
+        h.listing = False
+        self.behind_youtube(h)
+        h.run(YT)
+        self.assertEqual(h.used("youtube.com"), YT)
+        self.assertEqual(h.pauses, [["Vídeo legal"]])
+        self.assertFalse(h.d.cover.visible)
+        self.assertEqual(h.veils, [])
+
+    def test_paused_in_focus_then_played_from_gnome_media_controls(self):
+        """Pausa, sai da janela e dá play pelo controle de mídia do GNOME, sem pôr em foco."""
+        h = Harness()
+        h.listing = False
+        h.window(CHROME, self.YT)
+        h.paused = ["Vídeo legal"]
+        h.run(YT)
+        h.window("org.gnome.TextEditor", "notas.txt")
+        h.run(1)
+        self.assertFalse(h.d.cover.visible)
+        h.paused, h.titles = [], ["Vídeo legal"]
+        h.run(1)
+        self.assertEqual((h.titles, h.pauses), ([], [["Vídeo legal"]]))
+        self.assertFalse(h.d.cover.visible)
+
+    def test_focusing_ai_video_in_rest_covers_you_but_does_not_stop_it(self):
+        """Você põe em foco a janela onde a IA já tocava: tela inteira para você, a IA segue."""
+        h = Harness()
+        h.window(CHROME, self.YT)
+        h.run(YT)  # em descanso, sem mídia aprendida
+        h.d._heard.clear()
+        self.behind_youtube(h, mine=False)
+        h.run(2)
+        self.assertEqual(h.pauses, [])
+        h.window(CHROME, self.YT)
+        h.run(3)
+        self.assertTrue(h.d.cover.visible)
+        self.assertEqual((h.pauses, h.titles), ([], ["Vídeo legal"]))
+        h.titles = []  # acabou; agora é você que dá play nela
+        h.run(1)
+        h.titles = ["Vídeo legal"]
+        h.run(1)
+        self.assertEqual(h.pauses, [["Vídeo legal"]])
+
+    def test_ai_plays_video_you_already_watched_in_rest(self):
+        """Cota batida, você longe do teclado: a IA abre o mesmo vídeo (atrás ou na janela em foco)."""
+        for front in (False, True):
+            fresh()
+            h = Harness()
+            self.behind_youtube(h)
+            h.run(YT)
+            self.assertEqual(h.pauses, [["Vídeo legal"]])  # o seu parou
+            if front:
+                h.window(CHROME, self.YT)
+            h.who.state = "ausente"
+            h.run(60)
+            h.titles = ["Vídeo legal"]
+            h.run(30)
+            h.who.state = "mexendo"  # você volta a mexer: o vídeo dela continua
+            h.run(30)
+            self.assertEqual((len(h.pauses), h.titles), (1, ["Vídeo legal"]), front)
+
+    def test_ai_video_started_with_screen_locked_survives_unlock(self):
+        h = Harness()
+        self.behind_youtube(h)
+        h.run(YT)
+        h.focus, h.who.state = Focus("locked", locked=True), "ausente"
+        h.run(5)
+        h.titles = ["Vídeo legal"]
+        h.run(5)
+        h.who.state = "mexendo"
+        h.window("org.gnome.TextEditor", "notas.txt")
+        h.run(5)
+        self.assertEqual((len(h.pauses), h.titles), (1, ["Vídeo legal"]))
+
+    def test_your_video_is_paused_at_rest_even_if_you_only_watch(self):
+        """Só assistindo, sem tocar em nada, quando a sessão acaba: é seu, pausa."""
+        h = Harness()
+        self.behind_youtube(h)
+        h.who.state = "ausente"
+        h.run(YT)
+        self.assertEqual(h.pauses, [["Vídeo legal"]])
+
+    def test_learned_videos_survive_restart(self):
+        h = Harness()
+        self.behind_youtube(h)
+        h.run(1)
+        h2 = Harness()  # o daemon reiniciou (atualização, reboot) com o vídeo tocando por trás
+        h2.window("org.gnome.TextEditor", "notas.txt")
+        h2.behind, h2.titles = h.behind, ["Vídeo legal"]
+        h2.run(3)
+        self.assertEqual(h2.used("youtube.com"), 5)
+
+    def test_locked_screen_lists_nothing(self):
+        h = Harness()
+        self.behind_youtube(h)
+        h.focus = Focus("locked", locked=True)
+        h.run(5)
+        self.assertEqual(h.used("youtube.com"), 1)
 
 if __name__ == "__main__":
     unittest.main()

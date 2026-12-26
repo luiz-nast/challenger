@@ -55,6 +55,7 @@ EOS
 
 sed "s|^Exec=.*|Exec=$BIN|" "$REPO/data/io.github.luiz_nast.Challenger.desktop" > "$DESKTOP"
 cp "$REPO/data/io.github.luiz_nast.Challenger.svg" "$ICON"
+cmp -s "$REPO/data/gnome-extension/extension.js" "$EXT/extension.js" || EXT_CHANGED=1
 cp "$REPO/data/gnome-extension/extension.js" "$REPO/data/gnome-extension/metadata.json" "$EXT/"
 
 # A extensão nova só carrega depois de sair e entrar na sessão (GNOME no Wayland).
@@ -73,3 +74,6 @@ systemctl --user restart challenger.service
 echo "Challenger instalado e rodando. Abra 'Challenger' no menu."
 gnome-extensions info "$EXT_ID" 2>/dev/null | grep -q "ACTIVE" ||
     echo "Na próxima vez que entrar na sessão, a extensão do Challenger liga sozinha (até lá vale a do Maverick, se houver)."
+if [ -n "${EXT_CHANGED:-}" ]; then
+    echo "A extensão do GNOME mudou: a versão nova vale depois de sair e entrar na sessão."
+fi

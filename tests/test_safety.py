@@ -1,7 +1,8 @@
 """O Challenger nunca mexe no navegador nem manda nada para fora.
 
 Teste de código: nenhum módulo tem chamada que feche aba ou janela, recarregue, mude URL,
-pause mídia, mate processo ou grave imagem; a extensão do GNOME só lê a janela em foco.
+dê play, mate processo ou grave imagem; só `presence.pause` pausa (o vídeo seu de um site em
+descanso); a extensão do GNOME só lê as janelas e desenha o véu.
 """
 
 import json
@@ -18,7 +19,7 @@ FORBIDDEN = {
     "fechar/matar processo": r"\bos\.kill\b|\bkillpg\b|\bpkill\b|\bkillall\b|\bsignal\.SIGKILL\b|send_signal",
     "automação de janela": r"xdotool|wmctrl|ydotool|XTest|\.activate\(|\.delete\(|\.minimize\(|move_resize",
     "navegador por dentro": r"remote-debugging|devtools|Page\.reload|chrome\.tabs|webdriver|playwright|selenium|CDP",
-    "mexer na mídia (só ler é permitido)": r"PlayPause|\"Pause\"|\"Play\"|\"Stop\"|\"Next\"|OpenUri|\"Seek\"",
+    "mexer na mídia (só pausar o vídeo seu, em presence.pause)": r"PlayPause|\"Play\"|\"Stop\"|\"Next\"|OpenUri|\"Seek\"",
     "gravar imagem em disco": r"imwrite|VideoWriter|imencode|\.tofile\(|np\.save|savez",
     "abrir URL": r"webbrowser|xdg-open|gio\", \"open|Gtk\.show_uri|launch_default_for_uri",
     "rede (nada sai do computador)": r"urllib\.request|http\.client|\brequests\b|\bsocket\b|aiohttp|websocket|SocketClient",
@@ -33,17 +34,23 @@ class SafetyTest(unittest.TestCase):
             for what, pattern in FORBIDDEN.items():
                 self.assertIsNone(re.search(pattern, text), f"{path.name}: {what}")
 
+    def test_only_pause_is_sent_to_media_and_only_in_presence(self):
+        hits = {p.name: len(re.findall(r'"Pause"', p.read_text())) for p in SOURCES}
+        self.assertEqual({k: v for k, v in hits.items() if v}, {"presence.py": 1})
+
     def test_only_subprocess_is_starting_our_own_service(self):
         for path in SOURCES:
             for line in path.read_text().splitlines():
                 if "subprocess." in line:
                     self.assertIn('["systemctl", "--user", "start", "challenger.service"]', line, path.name)
 
-    def test_gnome_extension_only_reads(self):
+    def test_gnome_extension_only_reads_and_veils(self):
+        """Na janela só lê; o véu é um ator filho do ator dela (desenho do GNOME, não do navegador)."""
         js = EXTENSION.read_text()
         calls = set(re.findall(r"\bw\.(\w+)\(", js))
-        self.assertEqual(calls, {"get_wm_class", "get_title", "get_pid"})
-        self.assertNotRegex(js, r"activate|delete|kill|close|move|resize|minimize|make_above")
+        self.assertEqual(calls, {"get_wm_class", "get_title", "get_pid", "get_id", "get_frame_rect",
+                                 "get_buffer_rect", "connect", "disconnect"})
+        self.assertNotRegex(js, r"activate|kill|close|move_|resize|minimize|make_above|raise|focus\(")
 
     def test_gnome_extension_metadata(self):
         meta = json.loads((EXTENSION.parent / "metadata.json").read_text())
@@ -54,7 +61,7 @@ class SafetyTest(unittest.TestCase):
     def test_readme_has_what_the_prompt_asks(self):
         readme = (ROOT / "README.md").read_text()
         for needle in ("## Por que existe", "## Como conta o tempo", "Teclado ou mouse", "Vídeo tocando",
-                       "Ninguém mexe", "## Regras", "13 min", "22 min", "7 min", "15 min",
+                       "Ninguém mexe", "## Regras", "2 h 22 min", "7 min", "15 min",
                        "## Privacidade", "## Instalar e rodar", "inicia sozinho com a", "./install.sh --remove"):
             self.assertIn(needle, readme)
 
