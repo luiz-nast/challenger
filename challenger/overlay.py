@@ -137,6 +137,8 @@ class CoverContent(Gtk.Box):
     def update(self, title: str, time_left: str, text: str, pill: str) -> None:
         self.title.set_text(title)
         self.time.set_text(time_left)
+        self.time.set_no_show_all(not time_left)  # Short não tem hora para liberar
+        self.time.set_visible(bool(time_left))
         self.text.set_text(text)
         self.pill.set_text(pill)
 

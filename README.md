@@ -98,6 +98,12 @@ quadros em 5 s sob o véu), então os agentes seguem trabalhando.
 janela, minimizado ou em Picture-in-Picture. Dar play de novo pausa no segundo seguinte. A tela
 fica livre.
 
+**YouTube Shorts é bloqueado sempre**, com ou sem cota, em foco ou atrás. O título da janela não
+diz se é Short; quem diz é o endereço, no histórico local do navegador (Chrome, Chromium, Brave,
+Edge, Vivaldi) ou no player de mídia (Firefox). O Challenger lê só as linhas do YouTube, só leitura
+e só na memória. O Chrome demora de 3 a 9 s para gravar: o primeiro Short aparece por esse tempo, e
+passar para o próximo não abre brecha. Não gasta a cota. Para a IA, Shorts segue livre.
+
 **O descanso é só seu: a IA continua usando o site.** Com a sua cota batida, o agente navega, clica,
 digita, vê vídeo e tira print da aba por baixo da tela (medido no YouTube real com
 `tools/agent_rest_check.py`). No descanso só é pausado o vídeo que já contava como seu ou que
@@ -183,6 +189,8 @@ repositório num GNOME Shell headless à parte (`tools/veil_check.py`), sem sair
   atrito, não uma tranca.
 - Vídeo **mudo** não aparece no MPRIS: em foco, para de contar depois de 30 s sem mexer; fora
   de foco, não conta. No descanso, o véu cobre do mesmo jeito.
+- Short em janela anônima não é reconhecido (não vai para o histórico) e conta como YouTube comum.
+  Sair de um Short para um vídeo comum pode levar até ~9 s para a tela sumir.
 - No descanso, a IA que dá play num vídeo que você já viu bem na hora em que você está mexendo no
   computador é tomada por você (o vídeo pausa). IA que controla a tela inteira, e não a aba, vê a
   tela de descanso.

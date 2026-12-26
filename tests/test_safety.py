@@ -44,6 +44,13 @@ class SafetyTest(unittest.TestCase):
                 if "subprocess." in line:
                     self.assertIn('["systemctl", "--user", "start", "challenger.service"]', line, path.name)
 
+    def test_browser_history_is_opened_read_only_and_only_for_youtube(self):
+        hits = [p.name for p in SOURCES if "sqlite3" in p.read_text()]
+        self.assertEqual(hits, ["shorts.py"])
+        text = (ROOT / "challenger" / "shorts.py").read_text()
+        self.assertEqual(re.findall(r"sqlite3\.connect\((.*)\)", text), ['f"{path.as_uri()}?mode=ro&immutable=1", uri=True'])
+        self.assertNotRegex(text, r"\b(INSERT|UPDATE|DELETE|DROP|PRAGMA)\b|log\.")
+
     def test_gnome_extension_only_reads_and_veils(self):
         """Na janela só lê; o véu é um ator filho do ator dela (desenho do GNOME, não do navegador)."""
         js = EXTENSION.read_text()

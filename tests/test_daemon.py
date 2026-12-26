@@ -4,10 +4,12 @@ import shutil
 import tempfile
 import unittest
 from datetime import datetime
+from pathlib import Path
 
 from challenger import engine, store
 from challenger.daemon import Daemon
 from challenger.focus import Focus
+from challenger.shorts import Shorts
 
 CHROME, FIREFOX = "google-chrome", "firefox_firefox"
 MIN, HOUR = 60, 3600
@@ -69,10 +71,12 @@ class Harness:
         # Outras janelas (id, wm_class, título), mídia tocando e pausada (títulos), véus pedidos à extensão.
         self.behind, self.titles, self.paused, self.veils, self.listing = [], [], [], [], True
         self.pauses = []  # títulos que o daemon mandou pausar
+        self.addresses = {}  # título -> endereço, como no histórico do navegador
         self.d = Daemon(ui=False, get_focus=lambda: self.focus, presence=self.who, clock=self.clock,
                         windows=self._windows, veil=self.veils.append, pause=self._pause,
                         media=lambda: [(t, True) for t in self.titles] + [(t, False) for t in self.paused])
         self.d.pill, self.d.cover = StubPill(), StubCover()
+        self.d.shorts = Shorts(root=Path("/nao-existe"), media_urls=lambda: self.addresses)
 
     def _pause(self, titles):
         """O player pausa: o título sai de `titles` e vai para `paused`."""
@@ -478,7 +482,7 @@ class BehindTest(unittest.TestCase):
         h.run(YT)  # em descanso, sem mídia aprendida
         h.d._heard.clear()
         self.behind_youtube(h, mine=False)
-        h.run(2)
+        h.run(10)
         self.assertEqual(h.pauses, [])
         h.window(CHROME, self.YT)
         h.run(3)
@@ -545,6 +549,72 @@ class BehindTest(unittest.TestCase):
         h.focus = Focus("locked", locked=True)
         h.run(5)
         self.assertEqual(h.used("youtube.com"), 1)
+
+
+
+class ShortsTest(unittest.TestCase):
+    SHORT, NEXT = "Poço do cangaço - YouTube - Google Chrome", "Outro curto - YouTube - Google Chrome"
+
+    def setUp(self):
+        fresh()
+
+    def short(self):
+        h = Harness()
+        h.addresses = {"Poço do cangaço": "https://www.youtube.com/shorts/abc"}
+        h.titles = ["Poço do cangaço"]
+        h.window(CHROME, self.SHORT)
+        return h
+
+    def test_short_is_covered_paused_and_free_of_quota(self):
+        h = self.short()
+        h.run(3)
+        self.assertTrue(h.d.cover.visible)
+        self.assertEqual(h.d.cover.args[0], "YouTube Shorts bloqueado")
+        self.assertEqual((h.used("youtube.com"), h.titles), (0, []))
+        self.assertEqual(h.veils[-1], [(1, "YouTube Shorts bloqueado")])
+
+    def test_video_starts_before_the_window_title_changes(self):
+        h = self.short()
+        h.window(CHROME, "YouTube - Google Chrome")
+        h.titles = []
+        h.run(1)
+        h.titles = ["Poço do cangaço"]
+        h.run(2)
+        h.window(CHROME, self.SHORT)
+        h.run(1)
+        self.assertEqual(h.titles, [])
+
+    def test_next_short_opens_no_gap_and_normal_video_lifts_it(self):
+        h = self.short()
+        h.run(1)
+        h.window(CHROME, self.NEXT)  # seta para baixo: o histórico ainda não tem o próximo
+        h.titles = ["Outro curto"]
+        h.run(2)
+        self.assertTrue(h.d.cover.visible)
+        self.assertEqual((h.used("youtube.com"), h.titles), (0, []))
+        h.addresses["Aula boa"] = "https://www.youtube.com/watch?v=1"
+        h.window(CHROME, "Aula boa - YouTube - Google Chrome")
+        h.run(2)
+        self.assertFalse(h.d.cover.visible)
+        self.assertEqual(h.used("youtube.com"), 2)
+        self.assertEqual(h.veils[-1], [])
+
+    def test_home_page_lifts_it(self):
+        h = self.short()
+        h.run(1)
+        h.window(CHROME, "YouTube - Google Chrome")
+        h.run(1)
+        self.assertFalse(h.d.cover.visible)
+
+    def test_ai_short_is_never_paused(self):
+        h = self.short()
+        h.titles = []
+        h.who.state = "ausente"
+        h.run(1)
+        h.titles = ["Poço do cangaço"]
+        h.run(5)
+        self.assertEqual((h.pauses, h.titles), ([], ["Poço do cangaço"]))
+
 
 if __name__ == "__main__":
     unittest.main()

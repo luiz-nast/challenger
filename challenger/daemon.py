@@ -18,6 +18,7 @@ from dataclasses import dataclass
 
 from . import engine, focus, presence as presence_mod, store
 from .presence import COUNTS
+from .shorts import Shorts
 
 log = logging.getLogger("challenger")
 HIDE_AFTER_SECONDS = 2  # a pílula fica 2 s com o último conteúdo, como no Maverick
@@ -34,22 +35,23 @@ class Snapshot:
     at: float  # relógio monotônico
     site: engine.SiteStatus | None
     counting: bool
+    short: bool = False  # Short em foco: coberto sempre, com ou sem cota
 
 
 class Daemon:
     def __init__(self, ui: bool = True, get_focus=focus.get, presence=None, clock=time.time,
                  windows=focus.windows, media=presence_mod.browser_media, veil=focus.veil,
-                 pause=presence_mod.pause) -> None:
+                 pause=presence_mod.pause, shorts=None) -> None:
         self.config, self._config_mtime = store.load_config(), self._config_stamp()
         self.state = store.load_state()
         self.get_focus, self.clock = get_focus, clock
         self.presence = presence or presence_mod.sample  # presence(limite) -> "mexendo"/"video"/"ausente"
         self.windows, self.media, self.veil, self.pause = windows, media, veil, pause
         self._veiled = False
+        self.shorts = shorts or Shorts()  # YouTube Shorts: bloqueado para você, livre para a IA
         self._mine: dict[int, str] = {}  # janelas suas: id -> site (estiveram em foco nele com teclado/mouse)
         self._heard: dict[str, str] = self.state["heard"]  # título do vídeo (MPRIS) visto numa janela sua -> site
-        self._on: set[str] | None = None  # títulos tocando agora, seus ou não (None: antes do primeiro ciclo)
-        self._new: set[str] = set()  # os que começaram a tocar neste ciclo
+        self._since: dict[str, float] | None = None  # títulos tocando, seus ou não -> desde quando
         self._free: set[str] = set()  # vídeos da IA tocando: nunca pausados no descanso
         self.pill = self.cover = None
         if ui:
@@ -93,27 +95,31 @@ class Daemon:
         # Janela sua: em foco com você mexendo; em descanso ela já está coberta, quem a pôs em foco foi você.
         yours = who == "mexendo" or bool(before and before.resting)
         known = set(self._heard)
-        media = self._listen()
+        media = self._listen(now)
         listed, heard = self._media(rules, f, yours, media) if seen else ([], {})
-        playing = set(heard.values())
+        shorts, short_titles = self._shorts(listed, heard)
+        short = any(wid in shorts and title == f.title for wid, _, title in listed)
+        counting = counting and not short  # Short é bloqueado, não gasta a cota
+        playing = {k for t, k in heard.items() if t not in short_titles}
         counted = ({site} if counting else set()) | playing
         changed = engine.tick(sites, rules, now, counted)
         after = engine.status(rules, sites, site, now) if site else None
-        self._veil(rules, now, listed)
-        # Vídeo seu de site em descanso, tocando onde for (aba de fundo, atrás, PiP): pausa.
-        if rest := self._yours_in_rest(rules, now, heard, known):
-            log.info("Pausado (site em descanso): %s", self.pause(rest))
+        self._veil(rules, now, listed, shorts)
+        # Vídeo seu bloqueado (descanso ou Short), tocando onde for (aba de fundo, atrás, PiP): pausa.
+        if rest := self._yours_blocked(rules, now, heard, known, short_titles):
+            log.info("Pausado (bloqueado): %s", self.pause(rest))
         live = {"focus": site, "presence": who, "source": f.source}
         if changed or live != self.state.get("live") or len(self._heard) != len(known):
             self.state["live"] = live
             store.save_state(self.state)
-        if (event := (site, who, after.resting if after else None, f.source, sorted(playing))) != self._last_log:
-            log.info("foco=%s presença=%s descanso=%s extensão=%s tocando=%s", *event)
+        event = (site, who, after.resting if after else None, f.source, sorted(playing), short)
+        if event != self._last_log:
+            log.info("foco=%s presença=%s descanso=%s extensão=%s tocando=%s short=%s", *event)
             self._last_log = event
         # Sem site em foco, a pílula mostra o site que conta por trás: você sabe que o tempo corre.
         behind = [st for k in sorted(playing) if not (st := engine.status(rules, sites, k, now)).resting]
         shown = after or (behind[0] if behind else None)
-        self.snapshot = Snapshot(time.monotonic(), shown, bool(shown) and shown.key in counted)
+        self.snapshot = Snapshot(time.monotonic(), shown, bool(shown) and shown.key in counted, short)
         if self._threaded:
             from gi.repository import GLib
 
@@ -122,15 +128,15 @@ class Daemon:
             self.render()
         return self.snapshot
 
-    def _listen(self) -> list[tuple[str, bool]]:
+    def _listen(self, now: float) -> list[tuple[str, bool]]:
         """Mídia dos navegadores agora. Anota de quem é cada vídeo que acabou de começar: sem
         teclado/mouse por perto, foi a IA (até com a tela bloqueada)."""
         # Título curto casaria com tudo (os espaços já vêm normalizados, como no título da aba).
         media = [(t, on) for t, on in self.media() if len(t) >= 4]
-        on = {t for t, playing in media if playing}
-        self._new, self._on = on - self._on if self._on is not None else set(), on
-        if self._new and self.presence(PLAY_SECONDS) != "mexendo":
-            self._free |= self._new
+        on, first, before = {t for t, playing in media if playing}, self._since is None, self._since or {}
+        self._since = {t: before.get(t, now) for t in on}
+        if not first and on - before.keys() and self.presence(PLAY_SECONDS) != "mexendo":
+            self._free |= on - before.keys()
         self._free &= on
         return media
 
@@ -150,21 +156,32 @@ class Daemon:
         for wid, key, title in listed:
             if wid in self._mine:
                 self._heard.update({t: key for t, _ in media if t in " ".join(title.split())})
-        return listed if wins is not None else [], {t: self._heard[t] for t, on in media if on and t in self._heard}
+        return listed, {t: self._heard[t] for t, on in media if on and t in self._heard}
 
-    def _yours_in_rest(self, rules: dict, now: float, heard: dict, known: set[str]) -> set[str]:
-        """Dos vídeos tocando de sites em descanso, os que são seus (para pausar). O descanso é só seu:
+    def _shorts(self, listed: list, heard: dict) -> tuple[set[int], set[str]]:
+        """Janelas que mostram um YouTube Short e, dos vídeos seus tocando, os que são Shorts."""
+        yt = {wid: " ".join(title.split()) for wid, key, title in listed if key == "youtube.com"}
+        self.shorts.keep(set(yt))
+        wids = {wid for wid, title in yt.items() if self.shorts.window(wid, title)}
+        return wids, {t for t, k in heard.items() if k == "youtube.com"
+                      and (any(t in yt[wid] for wid in wids) or self.shorts.title(t))}
+
+    def _yours_blocked(self, rules: dict, now: float, heard: dict, known: set[str], shorts: set[str]) -> set[str]:
+        """Dos vídeos tocando bloqueados (site em descanso ou Short), os que são seus (para pausar). O bloqueio é só seu:
         a IA continua usando o site. É dela o que começou a tocar sem teclado/mouse por perto, mesmo
         que você já tenha visto esse vídeo, e o que já tocava antes de você pôr a janela em foco."""
-        rest = {t for t, k in heard.items() if engine.status(rules, self.state["sites"], k, now).resting}
+        rest = {t for t, k in heard.items() if engine.status(rules, self.state["sites"], k, now).resting} | shorts
         self._free -= heard.keys() - rest  # contou na sua sessão (autoplay, por exemplo): é seu
-        self._free |= rest - known - self._new
+        self._free |= {t for t in rest - known if now - self._since[t] > PLAY_SECONDS}
         return rest - self._free
 
-    def _veil(self, rules: dict, now: float, listed: list) -> None:
-        """Véu em cada janela de site em descanso, em foco ou não; renovado a cada segundo."""
-        veils = [(wid, f"{st.name} em descanso\nLibera às {engine.fmt_clock(st.rest_until)}")
-                 for wid, key, _ in listed if (st := engine.status(rules, self.state["sites"], key, now)).resting]
+    def _veil(self, rules: dict, now: float, listed: list, shorts: set[int]) -> None:
+        """Véu em cada janela de Short ou de site em descanso, em foco ou não; renovado a cada segundo."""
+        listed = [w for w in listed if w[0]]  # id 0: extensão antiga, sem véu
+        veils = [(wid, "YouTube Shorts bloqueado") if wid in shorts else
+                 (wid, f"{st.name} em descanso\nLibera às {engine.fmt_clock(st.rest_until)}")
+                 for wid, key, _ in listed
+                 if (st := engine.status(rules, self.state["sites"], key, now)).resting or wid in shorts]
         if veils or self._veiled:
             self.veil(veils)
             self._veiled = bool(veils)
@@ -180,6 +197,11 @@ class Daemon:
         site = snap.site
         if time.monotonic() - snap.at > STALE_SECONDS:
             site = None
+        if site and snap.short:
+            self.pill.hide()
+            self.cover.show_block("YouTube Shorts bloqueado", "", "Volte ao YouTube com Alt+←.", "⛔ Shorts")
+            self._cover_on = True
+            return False
         if site and site.resting:
             self.pill.hide()
             left = site.rest_until - self.clock()

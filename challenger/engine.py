@@ -177,6 +177,11 @@ def tab_title(window_title: str) -> str:
     return _AUDIO.sub("", title).strip()
 
 
+def video_title(tab: str) -> str:
+    """`(3) Vídeo - YouTube` -> `Vídeo`."""
+    return _COUNTER.sub("", tab.strip()).removesuffix(" - YouTube")
+
+
 def site_for_host(host: str, rules: dict) -> str | None:
     """Regra cujo domínio é `host` ou está acima dele (`m.youtube.com` -> youtube.com)."""
     host = (host or "").lower().rstrip(".")

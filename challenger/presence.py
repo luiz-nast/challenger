@@ -41,7 +41,8 @@ def idle_seconds() -> float | None:
 
 
 def _players():
-    """(nome no D-Bus, título com espaços normalizados, tocando) de cada player MPRIS de navegador."""
+    """(nome no D-Bus, título com espaços normalizados, tocando, endereço) de cada player MPRIS de
+    navegador. Só o Firefox diz o endereço; nos outros vem ""."""
     try:
         names = call("org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus", "ListNames", "(as)")[0]
     except GLib.Error:
@@ -54,14 +55,19 @@ def _players():
                          GLib.Variant("(s)", ("org.mpris.MediaPlayer2.Player",)), 300)[0]
         except GLib.Error:
             continue
-        title = " ".join(str(props.get("Metadata", {}).get("xesam:title", "")).split())
-        yield name, title, props.get("PlaybackStatus") == "Playing"
+        meta = props.get("Metadata", {})
+        title = " ".join(str(meta.get("xesam:title", "")).split())
+        yield name, title, props.get("PlaybackStatus") == "Playing", str(meta.get("xesam:url", ""))
 
 
 def browser_media() -> list[tuple[str, bool]]:
     """(título, tocando) de cada player de navegador; título "" se ele não diz. O título vem
     também pausado (o vídeo da aba)."""
-    return [(title, playing) for _, title, playing in _players()]
+    return [(title, playing) for _, title, playing, _ in _players()]
+
+
+def media_urls() -> dict[str, str]:
+    return {title: url for _, title, _, url in _players() if url}
 
 
 def pause(titles: set[str]) -> list[str]:
@@ -69,7 +75,7 @@ def pause(titles: set[str]) -> list[str]:
     descanso) e devolve os pausados. O título é conferido na hora do pedido: se o player passou a
     tocar outra coisa (de um agente), nada é pausado. Nunca dá play."""
     paused = []
-    for name, title, playing in _players():
+    for name, title, playing, _ in _players():
         if playing and title in titles:
             try:
                 call(name, "/org/mpris/MediaPlayer2", "org.mpris.MediaPlayer2.Player", "Pause", "()", timeout_ms=300)

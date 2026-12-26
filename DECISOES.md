@@ -216,3 +216,17 @@ era pausado mesmo quando quem deu play foi a IA.
   digitou, clicou, viu 6,0 s de vídeo em 6 s e tirou print da aba em 0,2 s. Nada foi pausado.
 - Furos: a IA dando play num vídeo que você já viu enquanto você digita é tomada por você (pausa).
   IA que controla a tela inteira (não a aba) vê a tela de descanso.
+
+## D16. YouTube Shorts bloqueado sempre (26/12/2026)
+
+- Título de Short é igual ao de vídeo comum, e o MPRIS do Chrome não dá o endereço. Medido no YouTube
+  real: o histórico local do Chrome recebe `youtube.com/shorts/...` com o mesmo título em 3 a 9 s
+  (`tools/shorts_check.py`).
+- `shorts.py` lê o histórico com `mode=ro&immutable=1` (sem trava, nada gravado no perfil), só as
+  linhas do YouTube, só na memória. No Firefox o endereço vem do MPRIS.
+- Enquanto o próximo título não aparece no histórico, a janela que estava num Short segue coberta.
+- Descartado: política do Chrome (`URLBlocklist`): pede sudo, bloquearia a IA também e não pega a
+  troca de página dentro do YouTube. Duração e formato do vídeo: confundem vídeo curto com Short.
+- Furos: janela anônima; os segundos até o Chrome gravar o primeiro Short.
+- De quem é o vídeo (D15): o vídeo que começou há até 5 s e cujo título só depois apareceu na janela
+  é seu; antes, o atraso do título fazia ele passar por vídeo da IA.

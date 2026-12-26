@@ -54,6 +54,12 @@ Um Chrome de teste recebeu 6 s de mouse em curva, cliques, digitação e roda pe
 (o mesmo caminho dos agentes e do Radar Vagas). O tempo ocioso do GNOME continuou subindo
 (+7,5 s): o sistema não vê esse input.
 
+## Shorts (`tools/shorts_check.py`)
+
+YouTube real, Chrome de teste em tela virtual, 26/12/2026: Short reconhecido em 7,8 s, o próximo em
+9,1 s, e um vídeo comum depois deles em 8,3 s. `test_shorts.py` cobre histórico, última visita,
+arquivo quebrado, Firefox e "nada é gravado no perfil".
+
 ## No descanso a IA segue usando o site (`tools/agent_rest_check.py`)
 
 YouTube real num Chrome de teste, em descanso e com a tela por cima. Por CDP: buscou, clicou,
