@@ -512,6 +512,16 @@ class BehindTest(unittest.TestCase):
             h.run(30)
             self.assertEqual((len(h.pauses), h.titles), (1, ["Vídeo legal"]), front)
 
+    def test_ai_new_video_in_your_window_while_you_type_elsewhere(self):
+        h = Harness()
+        self.behind_youtube(h)
+        h.run(YT)
+        h.run(20)  # você digita no editor
+        h.behind = [(2, CHROME, "Aula nova - YouTube - Google Chrome")]
+        h.titles = ["Aula nova"]
+        h.run(20)
+        self.assertEqual((len(h.pauses), h.titles), (1, ["Aula nova"]))
+
     def test_ai_video_started_with_screen_locked_survives_unlock(self):
         h = Harness()
         self.behind_youtube(h)

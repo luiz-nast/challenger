@@ -52,6 +52,7 @@ class Daemon:
         self._mine: dict[int, str] = {}  # janelas suas: id -> site (estiveram em foco nele com teclado/mouse)
         self._heard: dict[str, str] = self.state["heard"]  # título do vídeo (MPRIS) visto numa janela sua -> site
         self._since: dict[str, float] | None = None  # títulos tocando, seus ou não -> desde quando
+        self._front_at = float("-inf")  # última vez com um site da lista em foco
         self._free: set[str] = set()  # vídeos da IA tocando: nunca pausados no descanso
         self.pill = self.cover = None
         if ui:
@@ -95,6 +96,8 @@ class Daemon:
         # Janela sua: em foco com você mexendo; em descanso ela já está coberta, quem a pôs em foco foi você.
         yours = who == "mexendo" or bool(before and before.resting)
         known = set(self._heard)
+        if site:
+            self._front_at = now
         media = self._listen(now)
         listed, heard = self._media(rules, f, yours, media) if seen else ([], {})
         shorts, short_titles = self._shorts(listed, heard)
@@ -130,13 +133,17 @@ class Daemon:
 
     def _listen(self, now: float) -> list[tuple[str, bool]]:
         """Mídia dos navegadores agora. Anota de quem é cada vídeo que acabou de começar: sem
-        teclado/mouse por perto, foi a IA (até com a tela bloqueada)."""
+        teclado/mouse por perto, foi a IA (até com a tela bloqueada). Com você digitando em outro
+        programa também, a não ser que seja um vídeo que você já viu (tecla de mídia)."""
         # Título curto casaria com tudo (os espaços já vêm normalizados, como no título da aba).
         media = [(t, on) for t, on in self.media() if len(t) >= 4]
         on, first, before = {t for t, playing in media if playing}, self._since is None, self._since or {}
         self._since = {t: before.get(t, now) for t in on}
-        if not first and on - before.keys() and self.presence(PLAY_SECONDS) != "mexendo":
-            self._free |= on - before.keys()
+        if not first and (new := on - before.keys()):
+            if self.presence(PLAY_SECONDS) != "mexendo":
+                self._free |= new
+            elif now - self._front_at > PLAY_SECONDS:
+                self._free |= new - self._heard.keys()
         self._free &= on
         return media
 

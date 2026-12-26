@@ -214,6 +214,8 @@ era pausado mesmo quando quem deu play foi a IA.
 - Pôr em foco uma janela onde a IA toca cobre a tela para você e não para o vídeo dela.
 - Medido (`tools/agent_rest_check.py`): YouTube real, em descanso e coberto; por CDP o agente buscou,
   digitou, clicou, viu 6,0 s de vídeo em 6 s e tirou print da aba em 0,2 s. Nada foi pausado.
+- Vídeo novo que começa enquanto você digita em outro programa (YouTube fora de foco há mais de 5 s)
+  é da IA, mesmo numa janela que você já usou.
 - Furos: a IA dando play num vídeo que você já viu enquanto você digita é tomada por você (pausa).
   IA que controla a tela inteira (não a aba) vê a tela de descanso.
 
