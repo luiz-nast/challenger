@@ -228,6 +228,11 @@ def site_for_window(wm_class: str, title: str, rules: dict) -> str | None:
     return site_for_title(tab_title(title), rules)
 
 
+# --- As duas cotas do YouTube ---------------------------------------------------------
+
+YOUTUBE, LEISURE = "youtube.com", "youtube.com/lazer"  # a segunda regra é opcional, e só o filtro a usa
+
+
 # --- Contagem -------------------------------------------------------------------------
 
 # CSS da pílula do Maverick (maverick/overlay.py), igual. Overlay e janela usam este texto.
@@ -239,6 +244,19 @@ PILL_CSS = """
 .pill.warning { color: #FFD166; }
 .pill.blocked { color: #FF6B6B; }
 """
+
+
+@dataclass(frozen=True)
+class CoverView:
+    """O que a tela de bloqueio mostra; texto vazio esconde a peça. `yes` e `back`: os dois botões."""
+    title: str
+    text: str = ""
+    time: str = ""
+    time_label: str = ""
+    video: str = ""
+    yes: str = ""
+    back: str = ""
+    pill: str = ""
 
 
 @dataclass

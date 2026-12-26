@@ -79,7 +79,7 @@ app e o computador: o fim do descanso é guardado como hora marcada.
 Com um site em descanso em foco, uma tela cobre o navegador em todos os monitores, com o site, o
 tempo até liberar, a hora que libera e a pílula de tempo.
 
-![Tela de descanso](docs/prints/overlay-descanso-youtube.png)
+![A tela pergunta antes de um vídeo de lazer](docs/prints/overlay-pergunta.png)
 
 - Some no segundo seguinte quando você troca de aba (Ctrl+Tab) ou de aplicativo (Alt+Tab).
 - Clique e Esc não fecham. A tela não pega o foco do teclado; por isso a troca de aba funciona.
@@ -104,20 +104,30 @@ Edge, Vivaldi) ou no player de mídia (Firefox). O Challenger lê só as linhas 
 e só na memória. O Chrome demora de 3 a 9 s para gravar: o primeiro Short aparece por esse tempo, e
 passar para o próximo não abre brecha. Não gasta a cota. Para a IA, Shorts segue livre.
 
-**Vídeo do YouTube que não agrega é bloqueado** (opcional). Um modelo de linguagem pequeno, rodando
-no seu computador, lê o título e o canal e responde passa ou bloqueia em cerca de meio segundo.
-Enquanto não responde, ou se der erro, o vídeo toca. Só o vídeo aberto numa janela sua é avaliado; a
-IA segue livre. Liga com o arquivo `~/.config/challenger/filter.json`, no seu critério:
+**O YouTube pode ter duas cotas: educativo e lazer** (opcional). Um modelo de linguagem pequeno,
+rodando no seu computador, lê o título e o canal e diz qual é o vídeo em cerca de meio segundo.
+Educativo toca direto e gasta a cota principal. Lazer pausa e a tela pergunta "Quer ver esse vídeo?",
+com o tempo de lazer que resta: **Sim** dá play de novo e gasta a cota de lazer; **Voltar** volta à
+página anterior (Alt+←, pelo teclado virtual do GNOME). Só vídeo tocando gasta tempo; acabou uma cota,
+a outra continua. Sem resposta do modelo, o vídeo toca e conta na cota principal. A IA segue livre.
+
+Para ligar, crie `~/.config/challenger/filter.json`, com o seu critério:
 
 ```json
 {"command": ["llama-server", "-m", "/caminho/modelo.gguf", "-ngl", "99", "-c", "3072", "--jinja"],
  "env": {},
- "criteria": "Responda só PASSA ou BLOQUEIA. PASSA: ... BLOQUEIA: ..."}
+ "criteria": "Responda só EDUCATIVO ou LAZER. EDUCATIVO: ... LAZER: ..."}
+```
+
+e a segunda cota nas `rules` do `config.json`:
+
+```json
+"youtube.com/lazer": {"name": "YouTube lazer", "domains": [], "session_minutes": 30, "rest_minutes": 83}
 ```
 
 O modelo sobe quando você abre o YouTube e sai 10 min depois que você o deixa. Usado aqui: Qwen 3 4B
 Instruct (cerca de 3 GB de placa de vídeo). As respostas ficam em
-`~/.local/share/challenger/verdicts.json`: dá para corrigir uma (`true` passa, `false` bloqueia) ou
+`~/.local/share/challenger/verdicts.json`: dá para corrigir uma (`true` educativo, `false` lazer) ou
 apagar o arquivo ao mudar o critério, e depois `systemctl --user restart challenger`.
 
 **O descanso é só seu: a IA continua usando o site.** Com a sua cota batida, o agente navega, clica,

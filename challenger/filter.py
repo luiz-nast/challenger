@@ -1,11 +1,11 @@
-"""O vídeo agrega? Um modelo de linguagem pequeno, no seu computador, lê título e canal e responde.
+"""O vídeo é educativo ou lazer? Um modelo de linguagem pequeno, no seu computador, lê título e canal e responde.
 
 Só liga se existir `~/.config/challenger/filter.json`:
 
     {"command": ["llama-server", "-m", "modelo.gguf", ...], "env": {...}, "criteria": "texto"}
 
 O programa sobe quando você abre o YouTube e sai `IDLE` depois que você o deixa (devolve a placa de
-vídeo). Só fala com 127.0.0.1. Cada título é perguntado uma vez; dúvida ou erro nunca bloqueia.
+vídeo). Só fala com 127.0.0.1. Cada título é perguntado uma vez; sem resposta, o vídeo toca e conta na cota principal.
 """
 
 from __future__ import annotations
@@ -26,7 +26,8 @@ IDLE = 600  # s longe do YouTube até o modelo sair da memória
 LOAD_SECONDS = 120  # o modelo tem isso para subir (medido: 7 s; 43 s com o disco ocupado)
 RETRY = 60  # s até perguntar de novo depois de um erro
 PORT = 18473
-GRAMMAR = 'root ::= "PASSA" | "BLOQUEIA"'
+ANSWERS = {"EDUCATIVO": True, "LAZER": False}
+GRAMMAR = 'root ::= "EDUCATIVO" | "LAZER"'
 
 
 class Filter:
@@ -34,23 +35,23 @@ class Filter:
         self.channels, self.ask = channels, ask or self._ask
         self.config = store.load_filter()
         # shortcut: a chave é só o título; se dois canais usarem o mesmo ("Vlog"), guardar também o canal.
-        self.verdicts: dict[str, bool] = store.load_verdicts()  # título -> agrega
+        self.verdicts: dict[str, bool] = store.load_verdicts()  # título -> é educativo
         self._asked: dict[str, float] = {}  # título -> quando pode perguntar de novo (inf: na fila)
         self._queue: queue.Queue[str] = queue.Queue()
         self._server: subprocess.Popen | None = None
         self._thread: threading.Thread | None = None
 
-    def blocked(self, title: str) -> bool:
+    def leisure(self, title: str) -> bool:
         return bool(self.config) and self.verdicts.get(title) is False
 
     def warm(self) -> None:
         """Você está no YouTube: o modelo sobe antes do primeiro vídeo e fica enquanto você estiver lá."""
         self.pending({""})
 
-    def pending(self, titles: set[str]) -> set[str]:
-        """Põe na fila os títulos novos; devolve os que ainda esperam resposta."""
+    def pending(self, titles: set[str]) -> None:
+        """Põe na fila os títulos novos."""
         if not self.config:
-            return set()
+            return
         for t in titles - self.verdicts.keys():
             if time.monotonic() >= self._asked.get(t, 0):
                 self._asked[t] = float("inf")
@@ -58,7 +59,6 @@ class Filter:
         if self._thread is None and not self._queue.empty():
             self._thread = threading.Thread(target=self._work, name="challenger-filtro", daemon=True)
             self._thread.start()
-        return {t for t in titles - self.verdicts.keys() if self._asked.get(t) == float("inf")}
 
     def _work(self) -> None:
         while True:
@@ -77,9 +77,9 @@ class Filter:
         started = time.monotonic()
         channel = self.channels().get(title, "")
         answer = self.ask(f"Título: {title}" + (f"\nCanal: {channel}" if channel else ""))
-        if answer not in ("PASSA", "BLOQUEIA"):
+        if answer not in ANSWERS:
             raise ValueError(f"resposta {answer!r}")
-        self.verdicts[title] = answer == "PASSA"
+        self.verdicts[title] = ANSWERS[answer]
         store.save_verdicts(self.verdicts)
         log.info("Filtro: %s em %.1f s", answer, time.monotonic() - started)
 
@@ -99,12 +99,13 @@ class Filter:
                                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         limit = time.monotonic() + LOAD_SECONDS
         while time.monotonic() < limit and self._server.poll() is None:
+            time.sleep(0.3)  # programa que não sobe sai aqui, antes de outro responder na mesma porta
             try:
                 self._post("/health", None, 1)
-                if self._server.poll() is None:  # senão quem respondeu foi outro programa na mesma porta
+                if self._server.poll() is None:
                     return
-            except OSError:
-                time.sleep(0.3)
+            except OSError:  # ainda carregando
+                pass
         self.close()
         raise RuntimeError("o modelo não subiu")
 

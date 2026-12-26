@@ -9,6 +9,7 @@ véu escuro por cima das de um site em descanso; a do Maverick e a versão antig
 
 from __future__ import annotations
 
+import time
 from dataclasses import dataclass
 
 from gi.repository import GLib
@@ -59,5 +60,36 @@ def veil(veils: list[tuple[int, str]]) -> None:
     _, path, iface = SOURCES[0]
     try:
         call("org.gnome.Shell", path, iface, "Veil", "()", GLib.Variant("(a(ts))", (veils,)))
+    except GLib.Error:
+        pass
+
+
+REMOTE = "org.gnome.Mutter.RemoteDesktop"
+ALT, LEFT = 56, 105  # códigos evdev das teclas
+
+
+def back() -> None:
+    """Alt+← na janela em foco, pelo teclado virtual do GNOME: a página volta, como se você apertasse.
+    Só no clique em Voltar da tela de bloqueio. O navegador recebe a tecla, nada mais."""
+    try:
+        session = call(REMOTE, "/org/gnome/Mutter/RemoteDesktop", REMOTE, "CreateSession", "(o)")[0]
+
+        def send(method: str, args=None) -> None:
+            call(REMOTE, session, f"{REMOTE}.Session", method, "()", args)
+
+        def key(code: int, down: bool) -> None:
+            send("NotifyKeyboardKeycode", GLib.Variant("(ub)", (code, down)))
+            time.sleep(0.02)
+
+        send("Start")
+        try:
+            time.sleep(0.1)  # sem estas pausas o GNOME perde as teclas (medido: 0 de 8)
+            key(ALT, True)
+            key(LEFT, True)
+            key(LEFT, False)
+            key(ALT, False)
+            time.sleep(0.1)
+        finally:
+            send("Stop")  # solta também o que tiver ficado apertado
     except GLib.Error:
         pass

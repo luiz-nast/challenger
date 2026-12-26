@@ -60,13 +60,23 @@ YouTube real, Chrome de teste em tela virtual, 26/12/2026: Short reconhecido em 
 9,1 s, e um vídeo comum depois deles em 8,3 s. `test_shorts.py` cobre histórico, última visita,
 arquivo quebrado, Firefox e "nada é gravado no perfil".
 
+## Duas cotas e os botões da tela (`tools/ask_check.py`)
+
+GNOME Shell headless à parte, extensão, daemon inteiro, Chrome de teste e ponteiro virtual, 26/12/2026,
+13 de 13: educativo toca direto; lazer pausa e a tela pergunta 1,6 a 2,4 s depois de abrir (modelo
+falso); o foco segue no Chrome; Sim volta a tocar em 0,04 a 0,24 s; Voltar troca a página em 0,05 a
+0,21 s, sem tecla presa; na página inicial nada soma. Alt+← no YouTube real: sai dos Shorts com um
+clique. `LeisureTest` (em `test_daemon.py`) cobre as duas cotas, autoplay, reinício e a IA livre.
+Não medido: a sessão real, Firefox e mais de um monitor.
+
 ## Filtro de conteúdo (`tools/filter_check.py`)
 
 YouTube real, Chrome de teste em tela virtual, Qwen 3 4B, 26/12/2026: 4 de 5 vídeos avaliados como
 esperado, em 0,7 a 0,8 s (3,3 s o primeiro); no quinto tocava um anúncio, que não é avaliado.
 Antes, 71 vídeos rotulados à mão: 100% com título e canal (rótulos de quem fez o teste, muitos
 fáceis). `test_filter.py` cobre fila, resposta guardada, erro que não bloqueia e o modelo saindo da
-memória; `ContentTest` (em `test_daemon.py`) cobre autoplay, cota e a IA livre.
+memória; critério trocado para educativo ou
+lazer: 70 de 71.
 
 ## No descanso a IA segue usando o site (`tools/agent_rest_check.py`)
 

@@ -1,6 +1,6 @@
 """Tem gente ou é agente? Sem câmera: o GNOME diz há quanto tempo ninguém mexe no teclado
-ou no mouse, e o MPRIS diz se o navegador está tocando mídia (e pausa o vídeo seu de um site
-em descanso: a única coisa que o Challenger manda ao navegador).
+ou no mouse, e o MPRIS diz se o navegador está tocando mídia (e pausa o vídeo seu bloqueado e dá
+play nele de volta, se você pedir).
 
 Os agentes mexem no Chrome por dentro (pela extensão): não geram teclado nem mouse no
 sistema, e quase nunca dão play em vídeo.
@@ -88,6 +88,16 @@ def pause(titles: set[str]) -> list[str]:
             except GLib.Error:
                 continue
     return paused
+
+
+def resume(title: str) -> None:
+    """Dá play de volta no vídeo que a pergunta pausou. Só no clique em "Sim", só nesse título."""
+    for name, playing_title, playing, *_ in _players():
+        if playing_title == title and not playing:
+            try:
+                call(name, "/org/mpris/MediaPlayer2", "org.mpris.MediaPlayer2.Player", "Play", "()", timeout_ms=300)
+            except GLib.Error:
+                continue
 
 
 def media_playing() -> bool:

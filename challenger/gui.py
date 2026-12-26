@@ -74,15 +74,15 @@ def daemon_running() -> bool:
         return False
 
 
-def now_line(site: engine.SiteStatus | None, who: str) -> str:
+def now_line(site: engine.SiteStatus | None, counting: bool) -> str:
     """Frase curta sobre o que está contando agora."""
     if not site:
         return "Nenhum site da lista em foco."
     if site.resting:
         return f"{site.name} em descanso: a tela de bloqueio está por cima."
-    if who in COUNTS:
+    if counting:
         return f"Contando {site.name}."
-    return f"{site.name} em foco, mas ninguém mexe nem toca vídeo: não conta."
+    return f"{site.name} em foco, mas não conta agora."
 
 
 class SiteRow(Adw.ExpanderRow):
@@ -335,8 +335,9 @@ class Window(Adw.ApplicationWindow):
         focus = live.get("focus") if running else None
         site = engine.status(rules, state["sites"], focus, now) if focus in rules else None
         who = live.get("presence", "repouso") if running else "repouso"
-        self._set_pill(*engine.pill_view(site, who in COUNTS))
-        self.now_text.set_text(now_line(site, who) if running else "O contador está parado.")
+        counting = live.get("counting", who in COUNTS)
+        self._set_pill(*engine.pill_view(site, counting))
+        self.now_text.set_text(now_line(site, counting) if running else "O contador está parado.")
         self.presence_label.set_text(LABELS.get(who, who))
         self.banner_daemon.set_revealed(not running)
         self.banner_focus.set_revealed(running and live.get("source") is None)

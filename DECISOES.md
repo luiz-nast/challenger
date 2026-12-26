@@ -245,3 +245,29 @@ era pausado mesmo quando quem deu play foi a IA.
   é coberto, não pausado. O autoplay com você deitado, na janela em foco, é seu e é pausado.
 - Furos: autoplay com a janela fora de foco e sem teclado/mouse (véu sim, pausa não); a chave é o
   título, então dois canais com o mesmo título dividem a resposta; vídeo em janela anônima é avaliado.
+
+## D18. Duas cotas no YouTube, a tela pergunta e o botão Voltar (26/12/2026)
+
+Pedido do usuário: vídeo educativo gasta 1 h; o que não é educativo tem meia hora, e a tela confirma antes.
+
+- A cota de lazer é mais uma regra (`youtube.com/lazer`, sem domínio): contagem, descanso, janela e
+  "vale amanhã" saem de graça. Só o filtro manda vídeo para ela. O padrão do repositório não a tem.
+- Cada cota descansa sozinha. Página sem vídeo (início, busca) só é coberta com as duas esgotadas.
+- Com as duas cotas, o YouTube só conta vídeo tocando; antes, mouse na página inicial também contava.
+- Até o modelo responder, o vídeo conta como educativo.
+- "Sim" vale para aquele vídeo até o daemon reiniciar; o próximo pergunta de novo.
+- O Challenger passa a dar play, mas só no clique em Sim e só no título que ele mesmo pausou.
+- Voltar é Alt+← pelo `org.gnome.Mutter.RemoteDesktop`: sem mudar a extensão (pediria sair da sessão),
+  sem extensão do Chrome e sem recarregar página. Só sai se a janela em foco ainda é a coberta, e o botão
+  não aparece quando o vídeo é da IA. Aba nova não tem página anterior: a tela sugere Ctrl+W.
+- Descartado: fechar a aba (proibido) e abrir youtube.com (abriria aba nova a cada clique).
+- Medido: um Voltar sai dos Shorts direto, mesmo depois de rolar três (o YouTube troca a entrada do
+  histórico em vez de empilhar). O GNOME mostra a marca laranja de compartilhamento por 3 a 4,5 s a cada
+  Voltar; não achamos como evitar. Sem pausas entre as teclas, o GNOME as perde (0 de 8).
+- De quem é o vídeo (troca parte do D15 e do D17): vídeo da IA (`free`, salvo no `state.json`) continua
+  dela pausado, depois de reiniciar o daemon e se você só der uma olhada. Só gasta a sua cota enquanto
+  você o assiste em foco. Vídeo que entra na mesma janela até 45 s depois de um vídeo seu é autoplay: seu.
+- O Chrome mostra um player só: com a IA tocando algo, o seu vídeo em foco conta pela janela, enquanto
+  você mexe; parado, não conta.
+- Furos: vídeo mudo não aparece no MPRIS (não gasta nem é avaliado); vídeo que nunca apareceu no player,
+  porque a IA tocava outro, também não.

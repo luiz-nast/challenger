@@ -33,12 +33,26 @@ class SafetyTest(unittest.TestCase):
             text = path.read_text()
             if path.name == "filter.py":  # fala só com o modelo local; ver o teste abaixo
                 text = text.replace("urllib.request", "")
+            if path.name == "presence.py":  # só `resume`, no clique em Sim; ver o teste abaixo
+                text = text.replace('"org.mpris.MediaPlayer2.Player", "Play"', "", 1)
+            if path.name == "focus.py":  # fecha a sessão do teclado virtual, não é mídia
+                text = text.replace('send("Stop")', "", 1)
             for what, pattern in FORBIDDEN.items():
                 self.assertIsNone(re.search(pattern, text), f"{path.name}: {what}")
 
     def test_only_pause_is_sent_to_media_and_only_in_presence(self):
         hits = {p.name: len(re.findall(r'"Pause"', p.read_text())) for p in SOURCES}
         self.assertEqual({k: v for k, v in hits.items() if v}, {"presence.py": 1})
+
+    def test_play_and_keys_only_answer_your_click(self):
+        """Play só no clique em Sim e Alt+← só no clique em Voltar: um lugar no código, um chamador."""
+        texts = {p.name: p.read_text() for p in SOURCES}
+        self.assertEqual({k: v.count("NotifyKeyboard") for k, v in texts.items() if "NotifyKeyboard" in v}, {"focus.py": 1})
+        self.assertEqual(re.findall(r"^ +key\((\w+), \w+\)", texts["focus.py"], re.M), ["ALT", "LEFT", "LEFT", "ALT"])
+        code = texts["daemon.py"]
+        answer = code[code.index("def _answer"):code.index("def _box")]
+        for call in ("self.back()", "self.resume(video)"):
+            self.assertEqual((code.count(call), answer.count(call)), (1, 1), call)
 
     def test_filter_only_talks_to_this_computer(self):
         text = (ROOT / "challenger" / "filter.py").read_text()

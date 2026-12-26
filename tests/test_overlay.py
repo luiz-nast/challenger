@@ -4,6 +4,7 @@ import os
 import re
 import time
 import unittest
+from dataclasses import replace
 from pathlib import Path
 
 os.environ["GDK_BACKEND"] = "x11"
@@ -13,6 +14,12 @@ gi.require_version("Gtk", "3.0")
 gi.require_version("Gdk", "3.0")
 from gi.repository import Gdk, Gtk  # noqa: E402
 
+from challenger.engine import CoverView  # noqa: E402
+
+REST = CoverView("YouTube em descanso", time="3:59:12", time_label="para liberar, às 22:41",
+                 pill="⛔ YouTube 20:00 / 20:00")
+ASK = CoverView("Quer ver esse vídeo?", "O Challenger achou que ele não é educativo.", "22:10", "de lazer para gastar",
+                "Resumo de GTA", "Sim, quero ver", "Voltar")
 HAS_DISPLAY = Gtk.init_check()[0]
 MAVERICK_OVERLAY = Path.home() / "garage" / "maverick" / "maverick" / "overlay.py"
 
@@ -57,11 +64,12 @@ class CoverWindowsTest(unittest.TestCase):
         from challenger import overlay
 
         self.ov = overlay
-        self.cover = overlay.Cover()
+        self.clicks = []
+        self.cover = overlay.Cover(lambda: self.clicks.append("sim"), lambda: self.clicks.append("voltar"))
         self.addCleanup(self.cover.hide)
 
     def show(self):
-        self.cover.show_block("YouTube em descanso", "3:59:12", "Libera às 22:41.", "⛔ YouTube 20:00 / 20:00")
+        self.cover.show(REST)
         pump()
 
     def test_covers_every_monitor(self):
@@ -82,6 +90,27 @@ class CoverWindowsTest(unittest.TestCase):
         self.assertEqual(c.pill.get_text(), "⛔ YouTube 20:00 / 20:00")
         self.assertTrue(c.pill.get_style_context().has_class("pill"))
         self.assertTrue(c.pill.get_style_context().has_class("blocked"))
+
+    def test_question_shows_both_buttons_and_they_answer(self):
+        self.cover.show(ASK)
+        pump()
+        c = self.cover.windows[0].content
+        self.assertEqual([(b.get_label(), b.get_visible()) for b in (c.yes, c.back)],
+                         [("Sim, quero ver", True), ("Voltar", True)])
+        self.assertEqual((c.video.get_text(), c.pill.get_visible()), ("Resumo de GTA", False))
+        for button in (c.yes, c.back):
+            self.assertGreaterEqual(button.get_allocated_height(), 48)
+            button.clicked()
+        self.assertEqual(self.clicks, ["sim", "voltar"])
+        self.cover.show(REST)  # descanso do site inteiro: nenhum botão
+        pump()
+        self.assertFalse(c.yes.get_visible() or c.back.get_visible() or c.video.get_visible())
+
+    def test_screen_without_time_hides_the_dial(self):
+        self.cover.show(CoverView("YouTube Shorts bloqueado", back="Voltar para o YouTube"))
+        pump()
+        c = self.cover.windows[0].content
+        self.assertEqual((c.dial.get_visible(), c.yes.get_visible(), c.back.get_visible()), (False, False, True))
 
     def test_never_takes_keyboard_focus(self):
         """Override-redirect: o gerenciador de janelas não dá foco; a aba continua em foco."""
@@ -123,7 +152,7 @@ class CoverWindowsTest(unittest.TestCase):
     def test_update_while_visible_keeps_windows(self):
         self.show()
         first = list(self.cover.windows)
-        self.cover.show_block("YouTube em descanso", "3:59:11", "Libera às 22:41.", "⛔ YouTube 20:00 / 20:00")
+        self.cover.show(replace(REST, time="3:59:11"))
         pump(0.05)
         self.assertEqual(first, self.cover.windows)
         self.assertEqual(first[0].content.time.get_text(), "3:59:11")

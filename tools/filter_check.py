@@ -29,7 +29,7 @@ for line in sys.stdin:
         print("SEM AVALIAR (anúncio?)", title, presence.browser_media(), flush=True); continue
     t = time.monotonic(); f.pending({title})
     while title not in f.verdicts and time.monotonic() - t < 10: time.sleep(.02)
-    print({True: "PASSA", False: "BLOQUEIA"}.get(f.verdicts.get(title), "SEM RESPOSTA"), f"{time.monotonic() - t:.1f} s",
+    print({True: "EDUCATIVO", False: "LAZER"}.get(f.verdicts.get(title), "SEM RESPOSTA"), f"{time.monotonic() - t:.1f} s",
           title, "|", presence.media_channels().get(title, "?"), flush=True)
 f.close()
 """
@@ -55,7 +55,7 @@ async def main() -> int:
             asker.stdin.write(await page.title() + " - Google Chrome\n")
             asker.stdin.flush()
             line = (await asyncio.to_thread(asker.stdout.readline)).strip()
-            ok &= line.startswith(("PASSA", "BLOQUEIA"))
+            ok &= line.startswith(("EDUCATIVO", "LAZER"))
             print(line)
         await ctx.close()
     asker.stdin.close()

@@ -1,4 +1,4 @@
-"""Filtro de conteúdo com modelo falso: fila, resposta guardada, erro que não bloqueia."""
+"""Filtro de conteúdo com modelo falso: fila, resposta guardada, erro que não classifica."""
 
 import json
 import shutil
@@ -21,7 +21,7 @@ class H(BaseHTTPRequestHandler):
     def do_GET(self): self.reply({"status": "ok"})
     def do_POST(self):
         ask = json.loads(self.rfile.read(int(self.headers["Content-Length"])))["messages"][1]["content"]
-        self.reply({"choices": [{"message": {"content": "BLOQUEIA" if "GTA" in ask else "PASSA"}}]})
+        self.reply({"choices": [{"message": {"content": "LAZER" if "GTA" in ask else "EDUCATIVO"}}]})
     def log_message(self, *a): pass
 HTTPServer(("127.0.0.1", int(sys.argv[sys.argv.index("--port") + 1])), H).serve_forever()
 """
@@ -44,31 +44,36 @@ class FilterTest(unittest.TestCase):
         store.filter_file().write_text(json.dumps({"command": list(command), "criteria": "critério"}))
 
     def test_off_without_or_with_broken_file(self):
-        self.assertEqual(Filter(channels=dict).pending({"a"}), set())
+        f = Filter(channels=dict)
+        f.pending({"a"})
+        self.assertEqual(f._asked, {})
         self.enable(command=())
         f = Filter(channels=dict)
         f.verdicts["a"] = False
-        self.assertEqual((f.pending({"b"}), f.blocked("a")), (set(), False))
+        f.pending({"b"})
+        self.assertEqual((f._asked, f.leisure("a")), ({}, False))
 
     def test_asks_once_with_channel_and_remembers(self):
         self.enable()
         asked = []
-        f = Filter(channels=lambda: {"Resumo": "Canal X"}, ask=lambda v: asked.append(v) or "BLOQUEIA")
+        f = Filter(channels=lambda: {"Resumo": "Canal X"}, ask=lambda v: asked.append(v) or "LAZER")
         f.pending({"Resumo"})
-        self.assertTrue(wait(lambda: f.blocked("Resumo")))
-        self.assertEqual((f.pending({"Resumo"}), asked), (set(), ["Título: Resumo\nCanal: Canal X"]))
-        self.assertTrue(wait(lambda: Filter(channels=dict).blocked("Resumo")))  # o daemon reiniciado lembra
+        self.assertTrue(wait(lambda: f.leisure("Resumo")))
+        f.pending({"Resumo"})
+        self.assertTrue(wait(lambda: not f._asked))
+        self.assertEqual((f._asked, asked), ({}, ["Título: Resumo\nCanal: Canal X"]))
+        self.assertTrue(wait(lambda: Filter(channels=dict).leisure("Resumo")))  # o daemon reiniciado lembra
 
-    def test_error_or_odd_answer_never_blocks_and_is_asked_again(self):
+    def test_error_or_odd_answer_never_counts_as_leisure_and_is_asked_again(self):
         self.enable()
         for bad in (mock.Mock(side_effect=OSError("caiu")), mock.Mock(return_value="talvez")):
             with mock.patch.object(filter_mod, "RETRY", 0.05):
                 f = Filter(channels=dict, ask=bad)
                 f.pending({"a"})
                 self.assertTrue(wait(lambda: f._asked["a"] != float("inf")))
-                self.assertFalse(f.blocked("a"))
+                self.assertFalse(f.leisure("a"))
                 time.sleep(0.06)
-                self.assertEqual(f.pending({"a"}), {"a"})
+                f.pending({"a"})
                 self.assertTrue(wait(lambda: bad.call_count == 2))
 
     def test_real_process_answers_and_leaves_when_idle(self):
@@ -91,7 +96,7 @@ class FilterTest(unittest.TestCase):
         f = Filter(channels=dict)
         f.pending({"a"})
         self.assertTrue(wait(lambda: f._asked["a"] != float("inf")))
-        self.assertEqual((f.blocked("a"), f._server), (False, None))
+        self.assertEqual((f.leisure("a"), f._server), (False, None))
 
 
 if __name__ == "__main__":

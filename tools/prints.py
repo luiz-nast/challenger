@@ -50,7 +50,7 @@ def overlay() -> None:
     gi.require_version("GdkPixbuf", "2.0")
     from gi.repository import Gdk, GdkPixbuf, Gtk
 
-    from challenger import overlay as ov
+    from challenger import engine, overlay as ov
 
     def snap(widget, width=None, height=None, css_class=None):
         win = Gtk.OffscreenWindow()
@@ -115,13 +115,19 @@ def overlay() -> None:
         diffs.append(0 if files[0] == files[1] else 1)
     snap(real).savev(str(OUT / "pilula-janelas-reais.png"), "png", [], [])
     print("diferença de pixels Maverick x Challenger por estado:", diffs)
-    # Tela de descanso (o que cobre o navegador), em 1366x768.
-    content = ov.CoverContent()
-    content.update("Instagram em descanso", "10:12", "Libera às 21:47.", "⛔ Instagram 07:00 / 07:00")
-    snap(content, 1366, 768, "cover").savev(str(OUT / "overlay-descanso.png"), "png", [], [])
-    content = ov.CoverContent()
-    content.update("YouTube em descanso", "21:12", "Libera às 01:41.", "⛔ YouTube 13:00 / 13:00")
-    snap(content, 1366, 768, "cover").savev(str(OUT / "overlay-descanso-youtube.png"), "png", [], [])
+    # Tela de bloqueio (o que cobre o navegador), em 1366x768.
+    def cover(name: str, view: engine.CoverView) -> None:
+        content = ov.CoverContent(print, print)
+        content.update(view)
+        snap(content, 1366, 768, "cover").savev(str(OUT / f"{name}.png"), "png", [], [])
+
+    cover("overlay-descanso", engine.CoverView("Instagram em descanso", time="10:12", pill="⛔ Instagram 07:00 / 07:00",
+                                               time_label="para liberar, às 21:47"))
+    cover("overlay-pergunta", engine.CoverView(
+        "Quer ver esse vídeo?", "O Challenger achou que ele não é educativo.", "22:10", "de lazer para gastar",
+        "Os 10 maiores estádios do mundo", "Sim, quero ver", "Voltar"))
+    cover("overlay-lazer-esgotado", engine.CoverView(
+        "Acabou o tempo de lazer", "Vídeo educativo continua liberado.", "1:12:40", "para liberar, às 21:40", back="Voltar"))
     if any(diffs):
         sys.exit("a pílula difere da do Maverick")
 
