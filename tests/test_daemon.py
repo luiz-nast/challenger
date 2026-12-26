@@ -515,11 +515,11 @@ class BehindTest(unittest.TestCase):
         h.run(3)
         self.assertTrue(h.d.cover.visible)
         self.assertEqual((h.pauses, h.titles), ([], ["Vídeo legal"]))
-        h.titles = []  # acabou; agora é você que dá play nela
+        h.titles = []  # parou e voltou: pode ser a IA, então segue dela
         h.run(1)
         h.titles = ["Vídeo legal"]
         h.run(1)
-        self.assertEqual(h.pauses, [["Vídeo legal"]])
+        self.assertEqual((h.pauses, h.d.cover.visible), ([], True))
 
     def test_ai_plays_video_you_already_watched_in_rest(self):
         """Cota batida, você longe do teclado: a IA abre o mesmo vídeo (atrás ou na janela em foco)."""
@@ -957,6 +957,28 @@ class LeisureTest(unittest.TestCase):
         self.assertEqual(h.d.cover.view.title, "Quer ver esse vídeo?")
         self.click("yes")
         self.assertEqual((h.resumed, h.d.cover.visible), ([], False))
+
+    def test_yes_with_counter_and_numbered_title(self):
+        h = self.h
+        h.content.verdicts = {"Retrospectiva": False}
+        h.window(CHROME, "(3) (2024) Retrospectiva - YouTube - Google Chrome")
+        h.titles = ["(2024) Retrospectiva"]
+        h.run(2)
+        self.click("yes")
+        h.run(4)
+        self.assertEqual((h.resumed, h.titles, self.spent()), (["(2024) Retrospectiva"],) * 2 + ((0, 5),))
+
+    def test_switching_to_the_ai_tab_right_after_your_video_does_not_take_it(self):
+        h = self.h
+        self.open(self.AULA)
+        h.run(10)
+        h.who.state = "ausente"
+        h.titles = [self.GTA]  # a IA dá play numa aba de fundo da sua janela
+        h.run(12)
+        h.who.state = "mexendo"
+        self.open(self.GTA)
+        h.run(3)
+        self.assertEqual((h.pauses, h.titles, h.d.cover.view.back), ([], [self.GTA], ""))
 
     def test_back_survives_the_notification_counter(self):
         h = self.h

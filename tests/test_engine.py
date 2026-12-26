@@ -343,5 +343,18 @@ class RuleChangeTest(unittest.TestCase):
         self.assertIsNone(engine.normalize_domain(""))
 
 
+class LeisureRuleTest(unittest.TestCase):
+    def test_leisure_leaves_and_comes_back_with_youtube(self):
+        rules = {**engine.default_rules(), engine.LEISURE: engine.new_rule("youtube.com", 30, 83, "YouTube lazer")}
+        config = {"rules": rules, "next": None}
+        gone = engine.remove_rule(config, engine.YOUTUBE, "2026-12-26")
+        self.assertFalse({engine.YOUTUBE, engine.LEISURE} & gone["next"]["rules"].keys())
+        for key in (engine.YOUTUBE, engine.LEISURE):
+            self.assertIsNone(engine.undo_rule(gone, key, "2026-12-26")["next"])
+        only = engine.remove_rule(config, engine.LEISURE, "2026-12-26")
+        self.assertEqual(rules.keys() - only["next"]["rules"].keys(), {engine.LEISURE})
+        self.assertIsNone(engine.undo_rule(only, engine.LEISURE, "2026-12-26")["next"])
+
+
 if __name__ == "__main__":
     unittest.main()

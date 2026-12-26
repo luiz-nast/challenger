@@ -13,6 +13,7 @@ quem age é o daemon (`on_yes`, `on_back`): nada aqui toca no navegador.
 from __future__ import annotations
 
 import os
+from functools import lru_cache
 
 # No GNOME Wayland janela nativa não pode pedir "sempre no topo"; via XWayland pode.
 os.environ["GDK_BACKEND"] = "x11"
@@ -154,6 +155,7 @@ def seconds(text: str) -> int:
     return total
 
 
+@lru_cache(maxsize=4)  # o tempo muda a cada segundo, os riscos só a cada minuto
 def dial(minutes: int, color: str) -> GdkPixbuf.Pixbuf:
     """60 riscos, um por minuto, a partir das 12 h; cada hora cheia vira um aro por dentro.
     SVG e não Cairo: o python do sistema não tem o python3-gi-cairo."""
@@ -269,7 +271,10 @@ class CoverContent(Gtk.Box):
         for name, on in (("budget", view.yes), ("long", len(view.time) > 5)):
             (style.add_class if on else style.remove_class)(name)
         if view.time:
-            self.ticks.set_from_pixbuf(dial(seconds(view.time) // 60, MINT if view.yes else INK_2))
+            try:
+                self.ticks.set_from_pixbuf(dial(seconds(view.time) // 60, MINT if view.yes else INK_2))
+            except GLib.Error:  # o relógio é enfeite: sem ele a tela ainda cobre
+                self.ticks.clear()
 
     @staticmethod
     def _show(widget, value) -> None:

@@ -307,7 +307,8 @@ class Daemon:
             if wid in self._mine:
                 shown = {t for t in heard if shows(title, t)}
                 if now - self._played.get(wid, float("-inf")) <= AUTOPLAY_SECONDS:
-                    self._free -= shown  # entrou logo depois de um vídeo seu, na mesma janela: autoplay
+                    # Começou agora, logo depois de um vídeo seu na mesma janela: autoplay.
+                    self._free -= {t for t in shown if now - self._since[t] <= PLAY_SECONDS}
                 if shown - self._free:
                     self._played[wid] = now
                     self._yours |= {normal(t) for t in shown - self._free}

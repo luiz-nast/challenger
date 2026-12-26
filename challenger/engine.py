@@ -45,6 +45,9 @@ def fmt_long(seconds: float) -> str:
     return f"{seconds // 3600}:{seconds % 3600 // 60:02d}:{seconds % 60:02d}"
 
 
+YOUTUBE, LEISURE = "youtube.com", "youtube.com/lazer"  # as duas cotas; a segunda é opcional, e só o filtro a usa
+
+
 # --- Regras que valem hoje ----------------------------------------------------------
 
 def day_of(now: float) -> str:
@@ -92,13 +95,17 @@ def edit_rule(config: dict, key: str, session: int, rest: int, today: str) -> di
 def remove_rule(config: dict, key: str, today: str) -> dict:
     wanted = rules_wanted(config)
     wanted.pop(key, None)
+    if key == YOUTUBE:
+        wanted.pop(LEISURE, None)  # sozinha, a cota de lazer não vale nada
     return change_rules(config, wanted, today)
 
 
 def undo_rule(config: dict, key: str, today: str) -> dict:
     """Volta o pedido desse site para a regra de hoje (desfaz edição ou remoção)."""
     wanted = rules_wanted(config)
-    wanted[key] = copy.deepcopy(rules_today(config, today)[key])
+    current = rules_today(config, today)
+    for k in {key, YOUTUBE, LEISURE} & current.keys() if key in (YOUTUBE, LEISURE) and YOUTUBE not in wanted else {key}:
+        wanted[k] = copy.deepcopy(current[k])
     return change_rules(config, wanted, today)
 
 
@@ -160,7 +167,7 @@ _PRIVATE = re.compile(r"\s—\s(navegação privativa|private browsing)$", re.I)
 _AUDIO = re.compile(r"\s-\s(Reprodução de áudio|Audio playing)$")
 _HARD = re.compile(r"\s[-–—]\s")  # "Vídeo - YouTube", "TikTok - Make Your Day"
 _SOFT = re.compile(r"\s[•|·/]\s")  # "Login • Instagram", "Pin em ... | Pinterest", "Início / X"
-_COUNTER = re.compile(r"^\(\d+\+?\)\s*")  # "(3) Instagram"
+_COUNTER = re.compile(r"^(?:\(\d+\+?\)\s*)+")  # "(3) Instagram"; todos: "(3) (2024) Vídeo" = "(2024) Vídeo"
 _URL = re.compile(r"^(?:[a-z][a-z0-9+.-]*://)?([a-z0-9-]+(?:\.[a-z0-9-]+)*\.[a-z]{2,})(?::\d+)?(?:[/?#]\S*)?$")
 
 
@@ -226,11 +233,6 @@ def site_for_window(wm_class: str, title: str, rules: dict) -> str | None:
     if not is_browser(wm_class, title):
         return None
     return site_for_title(tab_title(title), rules)
-
-
-# --- As duas cotas do YouTube ---------------------------------------------------------
-
-YOUTUBE, LEISURE = "youtube.com", "youtube.com/lazer"  # a segunda regra é opcional, e só o filtro a usa
 
 
 # --- Contagem -------------------------------------------------------------------------

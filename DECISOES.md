@@ -267,6 +267,8 @@ Pedido do usuário: vídeo educativo gasta 1 h; o que não é educativo tem meia
 - De quem é o vídeo (troca parte do D15 e do D17): vídeo da IA (`free`, salvo no `state.json`) continua
   dela pausado, depois de reiniciar o daemon e se você só der uma olhada. Só gasta a sua cota enquanto
   você o assiste em foco. Vídeo que entra na mesma janela até 45 s depois de um vídeo seu é autoplay: seu.
+- Furo aceito: se você mesmo der play de novo num vídeo da IA, ele segue dela. A tela cobre, mas o som não
+  para. O player não diz quem apertou, e pausar um agente é pior.
 - O Chrome mostra um player só: com a IA tocando algo, o seu vídeo em foco conta pela janela, enquanto
   você mexe; parado, não conta.
 - Furos: vídeo mudo não aparece no MPRIS (não gasta nem é avaliado); vídeo que nunca apareceu no player,

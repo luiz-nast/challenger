@@ -6,13 +6,14 @@ import time
 import unittest
 from dataclasses import replace
 from pathlib import Path
+from unittest import mock
 
 os.environ["GDK_BACKEND"] = "x11"
 import gi  # noqa: E402
 
 gi.require_version("Gtk", "3.0")
 gi.require_version("Gdk", "3.0")
-from gi.repository import Gdk, Gtk  # noqa: E402
+from gi.repository import Gdk, GLib, Gtk  # noqa: E402
 
 from challenger.engine import CoverView  # noqa: E402
 
@@ -105,6 +106,12 @@ class CoverWindowsTest(unittest.TestCase):
         self.cover.show(REST)  # descanso do site inteiro: nenhum botão
         pump()
         self.assertFalse(c.yes.get_visible() or c.back.get_visible() or c.video.get_visible())
+
+    def test_broken_dial_still_covers(self):
+        with mock.patch.object(self.ov, "dial", side_effect=GLib.Error("sem decodificador")):
+            self.show()
+        self.assertTrue(self.cover.visible)
+        self.assertEqual(self.cover.windows[0].content.time.get_text(), "3:59:12")
 
     def test_screen_without_time_hides_the_dial(self):
         self.cover.show(CoverView("YouTube Shorts bloqueado", back="Voltar para o YouTube"))
