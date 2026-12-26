@@ -31,6 +31,8 @@ class SafetyTest(unittest.TestCase):
         self.assertTrue(SOURCES)
         for path in SOURCES:
             text = path.read_text()
+            if path.name == "filter.py":  # fala só com o modelo local; ver o teste abaixo
+                text = text.replace("urllib.request", "")
             for what, pattern in FORBIDDEN.items():
                 self.assertIsNone(re.search(pattern, text), f"{path.name}: {what}")
 
@@ -38,8 +40,20 @@ class SafetyTest(unittest.TestCase):
         hits = {p.name: len(re.findall(r'"Pause"', p.read_text())) for p in SOURCES}
         self.assertEqual({k: v for k, v in hits.items() if v}, {"presence.py": 1})
 
+    def test_filter_only_talks_to_this_computer(self):
+        text = (ROOT / "challenger" / "filter.py").read_text()
+        self.assertEqual(re.findall(r"https?://[^/\"{]*", text), ["http://127.0.0.1:"])
+        self.assertEqual(len(re.findall(r"urllib\.request\.Request\(", text)), 1)
+        self.assertIn("build_opener(urllib.request.ProxyHandler({}))", text)  # nem por proxy
+        self.assertNotIn("urlopen", text)
+        self.assertEqual(re.findall(r"subprocess\.(\w+)\((.*)", text),
+                         [("Popen", '[*self.config["command"], "--host", "127.0.0.1", "--port", str(PORT)],')])
+        self.assertNotRegex(text, r"log\.\w+\(.*(title|channel|video)")  # título não vai para o log
+
     def test_only_subprocess_is_starting_our_own_service(self):
         for path in SOURCES:
+            if path.name == "filter.py":
+                continue
             for line in path.read_text().splitlines():
                 if "subprocess." in line:
                     self.assertIn('["systemctl", "--user", "start", "challenger.service"]', line, path.name)
@@ -68,12 +82,12 @@ class SafetyTest(unittest.TestCase):
     def test_readme_has_what_the_prompt_asks(self):
         readme = (ROOT / "README.md").read_text()
         for needle in ("## Por que existe", "## Como conta o tempo", "Teclado ou mouse", "Vídeo tocando",
-                       "Ninguém mexe", "## Regras", "2 h 22 min", "7 min", "15 min",
+                       "Ninguém mexe", "## Regras", "1 h 30 min", "1 h 23 min", "7 min", "15 min",
                        "## Privacidade", "## Instalar e rodar", "inicia sozinho com a", "./install.sh --remove"):
             self.assertIn(needle, readme)
 
     def test_private_files_are_ignored(self):
-        names = ["config.json", "state.json", "x.log", "frame.jpg", "frame.png", "a.npy", "state.json.1.2.tmp",
+        names = ["config.json", "state.json", "filter.json", "verdicts.json", "x.log", "frame.jpg", "frame.png", "a.npy", "state.json.1.2.tmp",
                  "video.webm", "PROMPT.md"]
         r = subprocess.run(["git", "check-ignore", *names], cwd=ROOT, capture_output=True, text=True)
         self.assertEqual(sorted(r.stdout.split()), sorted(names))

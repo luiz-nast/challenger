@@ -25,6 +25,15 @@ def state_file() -> Path:
     return Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local" / "share") / "challenger" / "state.json"
 
 
+def filter_file() -> Path:
+    """O filtro de conteúdo do YouTube (filter.py): programa, modelo e o critério do usuário."""
+    return config_file().with_name("filter.json")
+
+
+def verdicts_file() -> Path:
+    return state_file().with_name("verdicts.json")
+
+
 def mtime(path: Path) -> float:
     try:
         return path.stat().st_mtime
@@ -70,6 +79,24 @@ def load_config() -> dict:
 
 def save_config(config: dict) -> None:
     _write(config_file(), config)
+
+
+def load_filter() -> dict:
+    """{} se o filtro está desligado (sem arquivo) ou se o arquivo está estragado."""
+    data = _read(filter_file())
+    command, env = data.get("command"), data.get("env", {})
+    ok = (isinstance(command, list) and command and all(isinstance(c, str) for c in command)
+          and isinstance(env, dict) and all(isinstance(v, str) for v in env.values())
+          and isinstance(data.get("criteria"), str))
+    return data if ok else {}
+
+
+def load_verdicts() -> dict[str, bool]:
+    return {t: v for t, v in _read(verdicts_file()).items() if isinstance(v, bool)}
+
+
+def save_verdicts(verdicts: dict[str, bool]) -> None:
+    _write(verdicts_file(), verdicts)
 
 
 def load_state() -> dict:

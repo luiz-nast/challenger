@@ -232,3 +232,16 @@ era pausado mesmo quando quem deu play foi a IA.
 - Furos: janela anônima; os segundos até o Chrome gravar o primeiro Short.
 - De quem é o vídeo (D15): o vídeo que começou há até 5 s e cujo título só depois apareceu na janela
   é seu; antes, o atraso do título fazia ele passar por vídeo da IA.
+
+## D17. Vídeo que não agrega é bloqueado por um modelo local; YouTube 1 h 30 / 1 h 23 (26/12/2026)
+
+- Qwen 3 4B Instruct pelo `llama-server`, só com título e canal (MPRIS): 71 de 71 num teste com rótulos
+  nossos. Descrição não melhorou e custa 4 a 5 vezes mais tempo. Sem treino por enquanto.
+- O critério é gosto pessoal: fica no `filter.json` do usuário, nunca no repositório. Sem ele, desligado.
+- Dúvida ou erro nunca bloqueia: até a resposta o vídeo toca e conta na cota.
+- Primeira exceção à regra "sem rede e sem abrir programa": só `filter.py`, só 127.0.0.1, sem proxy.
+  `test_safety.py` trava o resto.
+- Só é avaliado o vídeo aprendido numa janela sua. O vídeo que a IA já tocava quando você olhou a janela
+  é coberto, não pausado. O autoplay com você deitado, na janela em foco, é seu e é pausado.
+- Furos: autoplay com a janela fora de foco e sem teclado/mouse (véu sim, pausa não); a chave é o
+  título, então dois canais com o mesmo título dividem a resposta; vídeo em janela anônima é avaliado.

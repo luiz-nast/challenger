@@ -6,7 +6,7 @@ Os pulados são os reais abaixo, que só rodam com `CHALLENGER_REAL=1`.
 
 | Arquivo | O que prova |
 |---|---|
-| `test_engine.py` | regras padrão; título → site em Chrome, Firefox (inclusive anônima/privativa), Chromium, Brave, Edge, apps do Chrome; subdomínios e endereços; falsos positivos (busca, GitHub, blog); YouTube 15 min → descanso → libera em 2 h 22 min exatos; Instagram, TikTok, Pinterest 7 → 15 min; regra nova antes e depois da meia-noite; adicionar vale na hora; editar e remover valem amanhã; desfazer; remoção pendente não volta por edição |
+| `test_engine.py` | regras padrão; título → site em Chrome, Firefox (inclusive anônima/privativa), Chromium, Brave, Edge, apps do Chrome; subdomínios e endereços; falsos positivos (busca, GitHub, blog); YouTube 1 h 30 min → descanso → libera em 1 h 23 min exatos; Instagram, TikTok, Pinterest 7 → 15 min; regra nova antes e depois da meia-noite; adicionar vale na hora; editar e remover valem amanhã; desfazer; remoção pendente não volta por edição |
 | `test_presence.py` | tabela da presença (mexendo, vídeo, ausente, GNOME sem resposta conta); só pergunta pela mídia quando ninguém mexe; título da mídia tocando; D-Bus real responde |
 | `test_daemon.py` | um segundo do daemon com foco, presença e relógio falsos; Chrome e Firefox contam igual; outro app não conta; presença só é lida com site liberado em foco; pílula; tela de descanso aparece e some ao trocar de aba ou de app; descanso sobrevive a reinício; mudança pelo arquivo só vale à meia-noite; regras padrão vigiadas sem config; arquivos estragados; vigia de travamento; vídeo seu atrás de janela pequena, em outra aba ou PiP conta e mostra a pílula; vídeo de agente ou outra mídia não conta; véu em toda janela do site em descanso, renovado a cada segundo e tirado com um pedido só; vídeo seu é pausado no descanso (de novo, se der play), o de agente nunca; aprendido com o vídeo pausado; títulos aprendidos sobrevivem a reinício; título curto ignorado; extensão antiga e tela bloqueada |
 | `test_overlay.py` | janelas GTK reais: tela de descanso em cada monitor, sem foco, não fecha com clique, Esc ou pedido de fechar; pílula com CSS e janela iguais às do Maverick |
@@ -59,6 +59,14 @@ Um Chrome de teste recebeu 6 s de mouse em curva, cliques, digitação e roda pe
 YouTube real, Chrome de teste em tela virtual, 26/12/2026: Short reconhecido em 7,8 s, o próximo em
 9,1 s, e um vídeo comum depois deles em 8,3 s. `test_shorts.py` cobre histórico, última visita,
 arquivo quebrado, Firefox e "nada é gravado no perfil".
+
+## Filtro de conteúdo (`tools/filter_check.py`)
+
+YouTube real, Chrome de teste em tela virtual, Qwen 3 4B, 26/12/2026: 4 de 5 vídeos avaliados como
+esperado, em 0,7 a 0,8 s (3,3 s o primeiro); no quinto tocava um anúncio, que não é avaliado.
+Antes, 71 vídeos rotulados à mão: 100% com título e canal (rótulos de quem fez o teste, muitos
+fáceis). `test_filter.py` cobre fila, resposta guardada, erro que não bloqueia e o modelo saindo da
+memória; `ContentTest` (em `test_daemon.py`) cobre autoplay, cota e a IA livre.
 
 ## No descanso a IA segue usando o site (`tools/agent_rest_check.py`)
 

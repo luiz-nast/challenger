@@ -55,7 +55,7 @@ zerado.
 
 | Site | Domínios | Sessão ativa | Descanso |
 |---|---|---|---|
-| YouTube | `youtube.com`, `youtu.be`, `m.youtube.com` | 15 min | 2 h 22 min |
+| YouTube | `youtube.com`, `youtu.be`, `m.youtube.com` | 1 h 30 min | 1 h 23 min |
 | Instagram | `instagram.com` | 7 min | 15 min |
 | TikTok | `tiktok.com` | 7 min | 15 min |
 | Pinterest | `pinterest.com`, `br.pinterest.com`, `pin.it` | 7 min | 15 min |
@@ -103,6 +103,22 @@ diz se é Short; quem diz é o endereço, no histórico local do navegador (Chro
 Edge, Vivaldi) ou no player de mídia (Firefox). O Challenger lê só as linhas do YouTube, só leitura
 e só na memória. O Chrome demora de 3 a 9 s para gravar: o primeiro Short aparece por esse tempo, e
 passar para o próximo não abre brecha. Não gasta a cota. Para a IA, Shorts segue livre.
+
+**Vídeo do YouTube que não agrega é bloqueado** (opcional). Um modelo de linguagem pequeno, rodando
+no seu computador, lê o título e o canal e responde passa ou bloqueia em cerca de meio segundo.
+Enquanto não responde, ou se der erro, o vídeo toca. Só o vídeo aberto numa janela sua é avaliado; a
+IA segue livre. Liga com o arquivo `~/.config/challenger/filter.json`, no seu critério:
+
+```json
+{"command": ["llama-server", "-m", "/caminho/modelo.gguf", "-ngl", "99", "-c", "3072", "--jinja"],
+ "env": {},
+ "criteria": "Responda só PASSA ou BLOQUEIA. PASSA: ... BLOQUEIA: ..."}
+```
+
+O modelo sobe quando você abre o YouTube e sai 10 min depois que você o deixa. Usado aqui: Qwen 3 4B
+Instruct (cerca de 3 GB de placa de vídeo). As respostas ficam em
+`~/.local/share/challenger/verdicts.json`: dá para corrigir uma (`true` passa, `false` bloqueia) ou
+apagar o arquivo ao mudar o critério, e depois `systemctl --user restart challenger`.
 
 **O descanso é só seu: a IA continua usando o site.** Com a sua cota batida, o agente navega, clica,
 digita, vê vídeo e tira print da aba por baixo da tela (medido no YouTube real com

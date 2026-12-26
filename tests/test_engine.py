@@ -26,7 +26,7 @@ def run(sites, rules, start, seconds, focused, human=True):
 
 class DefaultRulesTest(unittest.TestCase):
     def test_default_rules(self):
-        want = {"youtube.com": (15, 142), "instagram.com": (7, 15), "tiktok.com": (7, 15), "pinterest.com": (7, 15)}
+        want = {"youtube.com": (90, 83), "instagram.com": (7, 15), "tiktok.com": (7, 15), "pinterest.com": (7, 15)}
         self.assertEqual({k: (r["session_minutes"], r["rest_minutes"]) for k, r in RULES.items()}, want)
         self.assertEqual(set(RULES["youtube.com"]["domains"]), {"youtube.com", "youtu.be", "m.youtube.com"})
         self.assertEqual(set(RULES["pinterest.com"]["domains"]), {"pinterest.com", "br.pinterest.com", "pin.it"})

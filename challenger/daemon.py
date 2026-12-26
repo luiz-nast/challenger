@@ -17,8 +17,9 @@ import time
 from dataclasses import dataclass
 
 from . import engine, focus, presence as presence_mod, store
+from .filter import Filter
 from .presence import COUNTS
-from .shorts import Shorts
+from .shorts import Shorts, normal
 
 log = logging.getLogger("challenger")
 HIDE_AFTER_SECONDS = 2  # a pílula fica 2 s com o último conteúdo, como no Maverick
@@ -27,6 +28,7 @@ HUNG_SECONDS = 10  # linha de desenho travada com a tela por cima: o daemon sai 
 SLOW_SECONDS = 1.5
 PLAY_SECONDS = 5  # no descanso, vídeo que começa sem teclado/mouse há mais que isso: foi a IA que deu play
 RENDER_MS = 250
+SHORTS, DULL = "YouTube Shorts bloqueado", "Este vídeo não agrega"
 
 
 @dataclass
@@ -35,13 +37,13 @@ class Snapshot:
     at: float  # relógio monotônico
     site: engine.SiteStatus | None
     counting: bool
-    short: bool = False  # Short em foco: coberto sempre, com ou sem cota
+    block: str = ""  # SHORTS ou DULL em foco: coberto sempre, com ou sem cota
 
 
 class Daemon:
     def __init__(self, ui: bool = True, get_focus=focus.get, presence=None, clock=time.time,
                  windows=focus.windows, media=presence_mod.browser_media, veil=focus.veil,
-                 pause=presence_mod.pause, shorts=None) -> None:
+                 pause=presence_mod.pause, shorts=None, content=None) -> None:
         self.config, self._config_mtime = store.load_config(), self._config_stamp()
         self.state = store.load_state()
         self.get_focus, self.clock = get_focus, clock
@@ -49,6 +51,8 @@ class Daemon:
         self.windows, self.media, self.veil, self.pause = windows, media, veil, pause
         self._veiled = False
         self.shorts = shorts or Shorts()  # YouTube Shorts: bloqueado para você, livre para a IA
+        self.filter = content or Filter()  # vídeo do YouTube que não agrega: idem
+        self._titles: dict[int, str] = {}  # janelas suas -> título no último ciclo
         self._mine: dict[int, str] = {}  # janelas suas: id -> site (estiveram em foco nele com teclado/mouse)
         self._heard: dict[str, str] = self.state["heard"]  # título do vídeo (MPRIS) visto numa janela sua -> site
         self._since: dict[str, float] | None = None  # títulos tocando, seus ou não -> desde quando
@@ -100,29 +104,31 @@ class Daemon:
             self._front_at = now
         media = self._listen(now)
         listed, heard = self._media(rules, f, yours, media) if seen else ([], {})
-        shorts, short_titles = self._shorts(listed, heard)
-        short = any(wid in shorts and title == f.title for wid, _, title in listed)
-        counting = counting and not short  # Short é bloqueado, não gasta a cota
-        playing = {k for t, k in heard.items() if t not in short_titles}
+        if site == "youtube.com" and not before.resting:
+            self.filter.warm()
+        blocks, blocked, pending = self._blocks(listed, heard)
+        block = next((blocks[wid] for wid, _, title in listed if wid in blocks and title == f.title), "")
+        counting = counting and not block  # bloqueado sempre não gasta a cota
+        playing = {k for t, k in heard.items() if t not in blocked}
         counted = ({site} if counting else set()) | playing
         changed = engine.tick(sites, rules, now, counted)
         after = engine.status(rules, sites, site, now) if site else None
-        self._veil(rules, now, listed, shorts)
-        # Vídeo seu bloqueado (descanso ou Short), tocando onde for (aba de fundo, atrás, PiP): pausa.
-        if rest := self._yours_blocked(rules, now, heard, known, short_titles):
+        self._veil(rules, now, listed, blocks)
+        # Vídeo seu bloqueado (descanso, Short ou não agrega), tocando onde for (aba de fundo, atrás, PiP): pausa.
+        if rest := self._yours_blocked(rules, now, f, listed, heard, known, blocked, pending):
             log.info("Pausado (bloqueado): %s", self.pause(rest))
         live = {"focus": site, "presence": who, "source": f.source}
         if changed or live != self.state.get("live") or len(self._heard) != len(known):
             self.state["live"] = live
             store.save_state(self.state)
-        event = (site, who, after.resting if after else None, f.source, sorted(playing), short)
+        event = (site, who, after.resting if after else None, f.source, sorted(playing), block)
         if event != self._last_log:
-            log.info("foco=%s presença=%s descanso=%s extensão=%s tocando=%s short=%s", *event)
+            log.info("foco=%s presença=%s descanso=%s extensão=%s tocando=%s bloqueio=%s", *event)
             self._last_log = event
         # Sem site em foco, a pílula mostra o site que conta por trás: você sabe que o tempo corre.
         behind = [st for k in sorted(playing) if not (st := engine.status(rules, sites, k, now)).resting]
         shown = after or (behind[0] if behind else None)
-        self.snapshot = Snapshot(time.monotonic(), shown, bool(shown) and shown.key in counted, short)
+        self.snapshot = Snapshot(time.monotonic(), shown, bool(shown) and shown.key in counted, block)
         if self._threaded:
             from gi.repository import GLib
 
@@ -165,30 +171,44 @@ class Daemon:
                 self._heard.update({t: key for t, _ in media if t in " ".join(title.split())})
         return listed, {t: self._heard[t] for t, on in media if on and t in self._heard}
 
-    def _shorts(self, listed: list, heard: dict) -> tuple[set[int], set[str]]:
-        """Janelas que mostram um YouTube Short e, dos vídeos seus tocando, os que são Shorts."""
+    def _blocks(self, listed: list, heard: dict) -> tuple[dict[int, str], set[str], set[str]]:
+        """Bloqueado com ou sem cota: janelas (id -> motivo) e, dos vídeos seus tocando, os títulos
+        bloqueados e os que ainda esperam o filtro."""
         yt = {wid: " ".join(title.split()) for wid, key, title in listed if key == "youtube.com"}
         self.shorts.keep(set(yt))
-        wids = {wid for wid, title in yt.items() if self.shorts.window(wid, title)}
-        return wids, {t for t, k in heard.items() if k == "youtube.com"
-                      and (any(t in yt[wid] for wid in wids) or self.shorts.title(t))}
+        shorts = {wid for wid, title in yt.items() if self.shorts.window(wid, title)}
+        videos = {t for t, k in heard.items() if k == "youtube.com"}
+        blocked = {t for t in videos if any(t in yt[wid] for wid in shorts) or self.shorts.title(t)}
+        pending = self.filter.pending(videos - blocked)
+        dull = {wid: DULL for wid, title in yt.items() if self.filter.blocked(normal(engine.tab_title(title)))}
+        return dull | dict.fromkeys(shorts, SHORTS), blocked | {t for t in videos if self.filter.blocked(t)}, pending
 
-    def _yours_blocked(self, rules: dict, now: float, heard: dict, known: set[str], shorts: set[str]) -> set[str]:
-        """Dos vídeos tocando bloqueados (site em descanso ou Short), os que são seus (para pausar). O bloqueio é só seu:
+    def _yours_blocked(self, rules: dict, now: float, f: focus.Focus, listed: list, heard: dict, known: set[str],
+                       blocked: set[str], pending: set[str]) -> set[str]:
+        """Dos vídeos tocando bloqueados (descanso ou `blocked`), os que são seus (para pausar). O bloqueio é só seu:
         a IA continua usando o site. É dela o que começou a tocar sem teclado/mouse por perto, mesmo
         que você já tenha visto esse vídeo, e o que já tocava antes de você pôr a janela em foco."""
-        rest = {t for t, k in heard.items() if engine.status(rules, self.state["sites"], k, now).resting} | shorts
-        self._free -= heard.keys() - rest  # contou na sua sessão (autoplay, por exemplo): é seu
-        self._free |= {t for t in rest - known if now - self._since[t] > PLAY_SECONDS}
+        resting = {t for t, k in heard.items() if engine.status(rules, self.state["sites"], k, now).resting}
+        rest = resting | blocked
+        wait = rest | pending  # sem resposta do filtro ainda não dá para dizer que contou como seu
+        self._free -= heard.keys() - wait  # contou na sua sessão (autoplay, por exemplo): é seu
+        self._free |= {t for t in wait - known if now - self._since[t] > PLAY_SECONDS}
+        # Fora do descanso, o vídeo que entra na janela em foco que já era sua (autoplay com você deitado) é seu.
+        titles = {wid: " ".join(title.split()) for wid, _, title in listed if wid in self._mine}
+        for wid, title in titles.items():
+            if wid in self._titles and title == " ".join(f.title.split()):
+                self._free -= {t for t in wait - resting if t in title
+                               and (t not in self._titles[wid] or self._since[t] == now)}
+        self._titles = titles
         return rest - self._free
 
-    def _veil(self, rules: dict, now: float, listed: list, shorts: set[int]) -> None:
-        """Véu em cada janela de Short ou de site em descanso, em foco ou não; renovado a cada segundo."""
+    def _veil(self, rules: dict, now: float, listed: list, blocks: dict[int, str]) -> None:
+        """Véu em cada janela bloqueada ou de site em descanso, em foco ou não; renovado a cada segundo."""
         listed = [w for w in listed if w[0]]  # id 0: extensão antiga, sem véu
-        veils = [(wid, "YouTube Shorts bloqueado") if wid in shorts else
+        veils = [(wid, blocks[wid]) if wid in blocks else
                  (wid, f"{st.name} em descanso\nLibera às {engine.fmt_clock(st.rest_until)}")
                  for wid, key, _ in listed
-                 if (st := engine.status(rules, self.state["sites"], key, now)).resting or wid in shorts]
+                 if (st := engine.status(rules, self.state["sites"], key, now)).resting or wid in blocks]
         if veils or self._veiled:
             self.veil(veils)
             self._veiled = bool(veils)
@@ -204,9 +224,10 @@ class Daemon:
         site = snap.site
         if time.monotonic() - snap.at > STALE_SECONDS:
             site = None
-        if site and snap.short:
+        if site and snap.block:
             self.pill.hide()
-            self.cover.show_block("YouTube Shorts bloqueado", "", "Volte ao YouTube com Alt+←.", "⛔ Shorts")
+            self.cover.show_block(snap.block, "", "Volte ao YouTube com Alt+←.",
+                                  "⛔ Shorts" if snap.block == SHORTS else "⛔ Vídeo")
             self._cover_on = True
             return False
         if site and site.resting:
@@ -279,6 +300,7 @@ class Daemon:
             loop.run()
         finally:
             self._stop.set()
+            self.filter.close()
             worker.join(timeout=3)
             if not worker.is_alive():
                 store.save_state(self.state)

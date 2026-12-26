@@ -57,6 +57,22 @@ class StubCover:
         self.visible = False
 
 
+class FakeFilter:
+    """`verdicts`: título -> agrega. Fora dele e em `waiting`: ainda na fila do modelo."""
+    def __init__(self):
+        self.verdicts, self.waiting, self.asked, self.warmed = {}, set(), set(), 0
+
+    def warm(self):
+        self.warmed += 1
+
+    def blocked(self, title):
+        return self.verdicts.get(title) is False
+
+    def pending(self, titles):
+        self.asked |= titles
+        return titles & self.waiting - self.verdicts.keys()
+
+
 def fresh():
     # Nunca apaga os arquivos de verdade: só roda com o XDG temporário de tests/__init__.py.
     assert str(store.config_file()).startswith(tempfile.gettempdir()), store.config_file()
@@ -76,6 +92,7 @@ class Harness:
                         windows=self._windows, veil=self.veils.append, pause=self._pause,
                         media=lambda: [(t, True) for t in self.titles] + [(t, False) for t in self.paused])
         self.d.pill, self.d.cover = StubPill(), StubCover()
+        self.d.filter = self.content = FakeFilter()
         self.d.shorts = Shorts(root=Path("/nao-existe"), media_urls=lambda: self.addresses)
 
     def _pause(self, titles):
@@ -132,7 +149,7 @@ class StoreTest(unittest.TestCase):
         Harness().run(1)  # o daemon sobe com o padrão
 
     def test_default_rules_change_reaches_running_daemon(self):
-        """Sem config.json, mudar as regras padrão (como o YouTube 15 min / 2 h 22) vale sem reiniciar."""
+        """Sem config.json, mudar as regras padrão (como a sessão do YouTube) vale sem reiniciar."""
         import json
         import os
         from unittest import mock
@@ -560,6 +577,79 @@ class BehindTest(unittest.TestCase):
         h.run(5)
         self.assertEqual(h.used("youtube.com"), 1)
 
+
+
+class ContentTest(unittest.TestCase):
+    """Vídeo que não agrega: bloqueado para você depois da resposta do modelo; a IA segue livre."""
+    GTA, AULA = "Resumo de GTA", "Aula de negócios"
+
+    def setUp(self):
+        fresh()
+        self.h = Harness()
+        self.h.content.waiting = {self.GTA, self.AULA}
+
+    def open(self, title):
+        self.h.window(CHROME, f"(2) {title} - YouTube - Google Chrome")
+        self.h.titles = [title]
+
+    def test_plays_until_the_answer_then_is_covered_paused_and_free_of_quota(self):
+        h = self.h
+        self.open(self.GTA)
+        h.run(8)
+        self.assertEqual((h.d.cover.visible, h.pauses, h.used("youtube.com")), (False, [], 8))
+        h.content.verdicts[self.GTA] = False
+        h.run(5)
+        self.assertTrue(h.d.cover.visible)
+        self.assertEqual(h.d.cover.args[0], "Este vídeo não agrega")
+        self.assertEqual((h.titles, h.pauses, h.used("youtube.com")), ([], [[self.GTA]], 8))
+        self.assertEqual(h.veils[-1], [(1, "Este vídeo não agrega")])
+        self.open(self.AULA)
+        h.content.verdicts[self.AULA] = True
+        h.run(2)
+        self.assertEqual((h.d.cover.visible, h.titles, h.used("youtube.com")), (False, [self.AULA], 10))
+
+    def test_pages_without_a_video_are_never_asked(self):
+        self.h.window(CHROME, "gta - YouTube - Google Chrome")
+        self.h.run(3)
+        self.assertEqual((self.h.content.asked, self.h.content.warmed), (set(), 3))  # só adianta a carga
+
+    def test_autoplay_with_you_lying_down_is_paused(self):
+        h = self.h
+        self.open(self.AULA)
+        h.content.verdicts[self.AULA] = True
+        h.run(3)
+        h.who.state = "video"
+        h.titles = [self.GTA]  # o player muda antes do título da janela
+        h.run(2)
+        self.open(self.GTA)
+        h.run(8)
+        h.content.verdicts[self.GTA] = False
+        h.run(1)
+        self.assertEqual((h.titles, h.d.cover.visible), ([], True))
+
+    def test_ai_video_is_never_asked_nor_paused(self):
+        h = self.h
+        h.run(1)
+        h.who.state = "ausente"
+        h.behind = [(7, CHROME, f"{self.GTA} - YouTube - Google Chrome")]
+        h.titles = [self.GTA]
+        h.content.verdicts[self.GTA] = False
+        h.run(10)
+        self.assertEqual((h.content.asked, h.content.warmed, h.pauses, h.titles), (set(), 0, [], [self.GTA]))
+
+    def test_looking_at_the_ai_window_covers_but_does_not_pause_its_video(self):
+        h = self.h
+        h.run(1)
+        h.who.state = "ausente"
+        title = f"{self.GTA} - YouTube - Google Chrome"
+        h.behind, h.titles = [(7, CHROME, title)], [self.GTA]
+        h.run(10)
+        h.who.state = "mexendo"
+        h.window(CHROME, title)
+        h.run(8)
+        h.content.verdicts[self.GTA] = False
+        h.run(3)
+        self.assertEqual((h.pauses, h.titles, h.d.cover.visible), ([], [self.GTA], True))
 
 
 class ShortsTest(unittest.TestCase):
