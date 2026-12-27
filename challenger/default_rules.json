@@ -1,6 +1,4 @@
 {
-  "youtube.com": {"name": "YouTube", "domains": ["youtube.com", "youtu.be", "m.youtube.com"], "session_minutes": 90, "rest_minutes": 83},
-  "instagram.com": {"name": "Instagram", "domains": ["instagram.com"], "session_minutes": 7, "rest_minutes": 15},
-  "tiktok.com": {"name": "TikTok", "domains": ["tiktok.com"], "session_minutes": 7, "rest_minutes": 15},
-  "pinterest.com": {"name": "Pinterest", "domains": ["pinterest.com", "br.pinterest.com", "pin.it"], "session_minutes": 7, "rest_minutes": 15}
+  "youtube.com": {"name": "YouTube", "domains": ["youtube.com", "youtu.be", "m.youtube.com"], "session_minutes": 60, "rest_minutes": 83},
+  "youtube.com/lazer": {"name": "YouTube lazer", "domains": [], "session_minutes": 30, "rest_minutes": 83}
 }

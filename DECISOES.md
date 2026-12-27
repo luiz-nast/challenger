@@ -75,7 +75,7 @@ regra, com subdomínios.
 - 1 tick por segundo; cada tick com as duas condições soma 1 s.
 - Ao atingir a sessão, `rest_until = agora + descanso` (hora absoluta). Descanso pelo relógio,
   sobrevive a reinício do app e do computador. Ao acabar, sessão nova com contador zerado.
-- Se uma regra nova (na virada) tem sessão menor que o já usado, o site entra em descanso na hora.
+- Dia novo e uso que volta aos poucos: D19.
 - Tela bloqueada: nada conta (a extensão do GNOME para enquanto a tela está bloqueada).
 
 ## D7. Bloqueio: janela por cima, nunca toca no navegador
@@ -273,3 +273,26 @@ Pedido do usuário: vídeo educativo gasta 1 h; o que não é educativo tem meia
   você mexe; parado, não conta.
 - Furos: vídeo mudo não aparece no MPRIS (não gasta nem é avaliado); vídeo que nunca apareceu no player,
   porque a IA tocava outro, também não.
+
+## D19. O dia zera a contagem e o tempo fora devolve uso (27/12/2026)
+
+Pedido do usuário: à 0h52 a cota de lazer acabou com quase tudo gasto na véspera; e o Mistral (o app dele no
+celular) devolve o uso aos poucos.
+
+- Na virada do dia, uso e descanso zeram. O descanso acaba no máximo à meia-noite, e a tela já mostra essa hora.
+- Fora dos sites, cada 3 s devolvem 1 s (`GIVE_BACK`). O descanso já começado não encurta. As duas coisas são
+  como no Mistral, que hoje usa 5 s; o usuário pediu 3 aqui.
+- "Fora" é fora de todos: usar um site não esfria os outros (senão o lazer devolveria tempo de educativo), e
+  você mexendo na página inicial do YouTube também não esfria. A IA num site não segura o seu tempo.
+- Pelo relógio (`at` em cada site do `state.json`): vale com a tela bloqueada, suspenso ou desligado.
+- Consequência: com quase tudo gasto, esperar o descanso libera antes que ficar fora sem gastar o resto
+  (1 h usada volta em 3 h; o descanso é 1 h 23).
+
+## D20. YouTube fixo, nenhum outro site de fábrica (27/12/2026)
+
+Pedido do usuário: Instagram, TikTok e Pinterest saem; o YouTube, com as duas cotas, vem sempre no app.
+
+- `store.load_config` põe as duas cotas do YouTube em qualquer config que não as tenha; a janela não oferece
+  removê-las. Os tempos seguem editáveis (valem amanhã).
+- Os outros sites continuam possíveis, pela regra simples, mas só se o usuário adicionar.
+- Sem filtro de conteúdo configurado, todo vídeo conta na cota principal.

@@ -1,9 +1,12 @@
 """Motor de regras com relógio falso: casamento título→site, sessão, descanso e virada do dia."""
 
+import json
 import unittest
 from datetime import datetime
+from unittest import mock
 
-from challenger import engine
+from challenger import engine, store
+from tests import DEFAULT_RULES
 
 RULES = engine.default_rules()
 MIN, HOUR = 60, 3600
@@ -130,8 +133,57 @@ class CountTest(unittest.TestCase):
         run(sites, RULES, t0, 10, "youtube.com")
         run(sites, RULES, t0 + 10, 10, None)  # outro app em foco
         run(sites, RULES, t0 + 20, 10, "youtube.com", human=False)  # agente sozinho
-        self.assertEqual(sites["youtube.com"]["used"], 10)
+        self.assertEqual(sites["youtube.com"]["used"], 4)  # 10 usados, 20 s fora devolveram 6
         self.assertEqual(sites["instagram.com"]["used"], 0)
+
+    def test_time_away_gives_back_one_in_three(self):
+        sites, t0 = {}, at("2026-11-21 10:00:00")
+        last = run(sites, RULES, t0, 3 * MIN, "instagram.com")
+        run(sites, RULES, last + 1, 90, None)
+        self.assertEqual(engine.status(RULES, sites, "instagram.com", last + 90).left, 4 * MIN + 30)
+        run(sites, RULES, last + 91, 500, None)
+        self.assertEqual(sites["instagram.com"]["used"], 0)  # nunca abaixo de zero
+
+    def test_using_any_listed_site_gives_nothing_back(self):
+        sites, t0 = {}, at("2026-11-21 10:00:00")
+        last = run(sites, RULES, t0, 60, "instagram.com")
+        last = run(sites, RULES, last + 1, 60, "youtube.com")
+        for i in range(60):  # num site da lista, sem contar (página inicial do YouTube)
+            engine.tick(sites, RULES, last + 1 + i, set(), busy=True)
+        self.assertEqual((sites["instagram.com"]["used"], sites["youtube.com"]["used"]), (60, 60))
+
+    def test_computer_off_gives_back_even_if_you_return_to_the_site(self):
+        for counted in (set(), {"youtube.com"}):
+            sites, t0 = {}, at("2026-11-21 10:00:00")
+            last = run(sites, RULES, t0, 600, "youtube.com")
+            engine.tick(sites, RULES, last + 301, counted)
+            self.assertEqual(sites["youtube.com"]["used"], 500 + len(counted))
+
+    def test_rest_is_not_shortened_and_clock_going_back_takes_nothing(self):
+        sites, t0 = {}, at("2026-11-21 10:00:00")
+        last = run(sites, RULES, t0, 7 * MIN, "instagram.com")
+        run(sites, RULES, last + 1, 5 * MIN, None)
+        self.assertEqual((sites["instagram.com"]["used"], sites["instagram.com"]["rest_until"]), (7 * MIN, last + 15 * MIN))
+        sites = {"youtube.com": {"used": 60, "rest_until": 0, "at": t0}}
+        engine.tick(sites, RULES, t0 - HOUR, set())
+        engine.tick(sites, RULES, t0 - HOUR + 3, set())
+        self.assertEqual(sites["youtube.com"]["used"], 59)
+
+    def test_new_day_starts_from_zero(self):
+        midnight = at("2026-11-22 00:00:00")
+        sites = {}
+        run(sites, RULES, midnight - 600, 600, "youtube.com")  # usando até 23:59:59
+        self.assertEqual(engine.status(RULES, sites, "youtube.com", midnight - 1).used, 600)
+        self.assertEqual(engine.status(RULES, sites, "youtube.com", midnight).used, 0)  # antes mesmo do tick
+        engine.tick(sites, RULES, midnight, {"youtube.com"})
+        self.assertEqual(sites["youtube.com"]["used"], 1)
+
+    def test_rest_ends_at_midnight(self):
+        midnight, sites = at("2026-11-22 00:00:00"), {}
+        run(sites, RULES, midnight - 8 * MIN, 7 * MIN, "instagram.com")
+        self.assertEqual(sites["instagram.com"]["rest_until"], midnight)
+        old = {"instagram.com": {"used": 420, "rest_until": midnight + 600, "at": midnight - 5}}  # descanso de antes desta regra
+        self.assertFalse(engine.status(RULES, old, "instagram.com", midnight).resting)
 
     def test_youtube_session_then_exact_rest(self):
         sites, t0 = {}, at("2026-11-21 10:00:00")
@@ -269,7 +321,7 @@ class RuleChangeTest(unittest.TestCase):
         self.assertEqual(today["tiktok.com"]["rest_minutes"], 15)
         self.assertEqual(engine.pending(cfg, "2026-11-22"), {"tiktok.com": "alterada"})
 
-    def test_smaller_session_at_midnight_rests_at_once(self):
+    def test_smaller_session_at_midnight_starts_clean(self):
         cfg = self.config()
         sites, t0 = {}, at("2026-11-21 23:00:00")
         run(sites, engine.rules_today(cfg, "2026-11-21"), t0, 10 * MIN, "youtube.com")
@@ -278,10 +330,10 @@ class RuleChangeTest(unittest.TestCase):
         cfg = engine.change_rules(cfg, wanted, "2026-11-21")
         midnight = at("2026-11-22 00:00:00")
         engine.tick(sites, engine.rules_today(cfg, engine.day_of(midnight)), midnight, set())
-        self.assertEqual(sites["youtube.com"]["rest_until"], midnight + YT_REST)
+        self.assertEqual((sites["youtube.com"]["used"], sites["youtube.com"]["rest_until"]), (0, 0))
 
     def test_removed_site_keeps_its_rest_if_it_comes_back(self):
-        sites, t0 = {}, at("2026-11-21 23:50:00")
+        sites, t0 = {}, at("2026-11-21 22:50:00")
         last = run(sites, RULES, t0, 7 * MIN, "instagram.com")
         without = {k: v for k, v in RULES.items() if k != "instagram.com"}
         engine.tick(sites, without, last + 60, set())
@@ -343,17 +395,24 @@ class RuleChangeTest(unittest.TestCase):
         self.assertIsNone(engine.normalize_domain(""))
 
 
-class LeisureRuleTest(unittest.TestCase):
-    def test_leisure_leaves_and_comes_back_with_youtube(self):
-        rules = {**engine.default_rules(), engine.LEISURE: engine.new_rule("youtube.com", 30, 83, "YouTube lazer")}
-        config = {"rules": rules, "next": None}
-        gone = engine.remove_rule(config, engine.YOUTUBE, "2026-12-26")
-        self.assertFalse({engine.YOUTUBE, engine.LEISURE} & gone["next"]["rules"].keys())
-        for key in (engine.YOUTUBE, engine.LEISURE):
-            self.assertIsNone(engine.undo_rule(gone, key, "2026-12-26")["next"])
-        only = engine.remove_rule(config, engine.LEISURE, "2026-12-26")
-        self.assertEqual(rules.keys() - only["next"]["rules"].keys(), {engine.LEISURE})
-        self.assertIsNone(engine.undo_rule(only, engine.LEISURE, "2026-12-26")["next"])
+class YoutubeIsFixedTest(unittest.TestCase):
+    def test_app_defaults_are_only_youtube(self):
+        rules = json.loads(DEFAULT_RULES.read_text())
+        self.assertEqual({k: (r["session_minutes"], r["rest_minutes"]) for k, r in rules.items()},
+                         {engine.YOUTUBE: (60, 83), engine.LEISURE: (30, 83)})
+
+    def test_youtube_is_never_removed(self):
+        config = {"rules": engine.default_rules(), "next": None}
+        self.assertIsNone(engine.remove_rule(config, engine.YOUTUBE, "2026-12-26")["next"])
+
+    def test_config_without_youtube_gets_it_back(self):
+        site = {"x.com": engine.new_rule("x.com", 7, 15)}
+        with mock.patch.object(engine, "DEFAULT_RULES_FILE", DEFAULT_RULES):
+            store.save_config({"rules": site, "next": {"from": "2026-12-28", "rules": {}}, "idle_seconds": 30})
+            config = store.load_config()
+        store.config_file().unlink()
+        self.assertEqual(list(config["rules"]), [engine.YOUTUBE, engine.LEISURE, "x.com"])
+        self.assertEqual(list(config["next"]["rules"]), [engine.YOUTUBE, engine.LEISURE])
 
 
 if __name__ == "__main__":

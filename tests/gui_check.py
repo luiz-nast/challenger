@@ -20,6 +20,7 @@ from gi.repository import Adw, Gio, GLib, Gtk  # noqa: E402
 from challenger import engine, gui, store  # noqa: E402
 
 gui.daemon_running = lambda: True
+engine.DEFAULT_RULES_FILE = Path(__file__).with_name("rules.json")
 YT_MIN = engine.default_rules()["youtube.com"]["session_minutes"]
 YT = engine.fmt(YT_MIN * 60)  # "15:00"
 now = time.time()
@@ -56,7 +57,7 @@ class App(gui.App):
         win.present()
         pump()
         today = engine.day_of(time.time())
-        check(list(win.rows) == ["youtube.com", "instagram.com", "tiktok.com", "pinterest.com"], "quatro sites padrão")
+        check(list(win.rows) == ["youtube.com", "instagram.com", "tiktok.com", "pinterest.com"], "quatro sites")
         yt, ig = win.rows["youtube.com"], win.rows["instagram.com"]
         check(yt.time.get_text() == f"12:14 / {YT}", f"YouTube usado/sessão ({yt.time.get_text()})")
         check(yt.get_subtitle() == f"Ativo, restam {engine.fmt(YT_MIN * 60 - 734)}", f"YouTube ativo ({yt.get_subtitle()})")

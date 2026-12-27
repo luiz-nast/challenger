@@ -5,5 +5,5 @@ Comment=Tempo de sites que só conta quando é você usando
 Exec=challenger
 Icon=io.github.luiz_nast.Challenger
 Categories=Utility;
-Keywords=youtube;instagram;tiktok;pinterest;tempo;limite;
+Keywords=youtube;tempo;limite;
 StartupNotify=true

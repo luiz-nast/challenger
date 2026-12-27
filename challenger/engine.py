@@ -5,7 +5,8 @@ para testar com relógio falso, presença falsa e foco falso.
 
 Regra de um site: `name`, `domains`, `session_minutes` (tempo contado da sessão ativa)
 e `rest_minutes` (descanso pelo relógio). Estado de um site: `used` (segundos contados
-na sessão) e `rest_until` (hora em que o descanso acaba; 0 = sessão ativa).
+na sessão), `rest_until` (hora em que o descanso acaba; 0 = sessão ativa) e `at` (até quando
+o tempo fora já foi devolvido).
 """
 
 from __future__ import annotations
@@ -15,7 +16,7 @@ import json
 import math
 import re
 from dataclasses import dataclass
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, time, timedelta
 from pathlib import Path
 from urllib.parse import urlparse
 
@@ -45,7 +46,8 @@ def fmt_long(seconds: float) -> str:
     return f"{seconds // 3600}:{seconds % 3600 // 60:02d}:{seconds % 60:02d}"
 
 
-YOUTUBE, LEISURE = "youtube.com", "youtube.com/lazer"  # as duas cotas; a segunda é opcional, e só o filtro a usa
+GIVE_BACK = 3  # fora dos sites, cada 3 s devolvem 1 s de uso (a ideia é do Mistral, no celular)
+YOUTUBE, LEISURE = "youtube.com", "youtube.com/lazer"  # as duas cotas, fixas no app; só o filtro usa a segunda
 
 
 # --- Regras que valem hoje ----------------------------------------------------------
@@ -57,6 +59,10 @@ def day_of(now: float) -> str:
 
 def next_day(day: str) -> str:
     return (date.fromisoformat(day) + timedelta(days=1)).isoformat()
+
+
+def midnight_after(now: float) -> float:
+    return datetime.combine(datetime.fromtimestamp(now).date() + timedelta(days=1), time()).timestamp()
 
 
 def rules_today(config: dict, today: str) -> dict:
@@ -94,18 +100,15 @@ def edit_rule(config: dict, key: str, session: int, rest: int, today: str) -> di
 
 def remove_rule(config: dict, key: str, today: str) -> dict:
     wanted = rules_wanted(config)
-    wanted.pop(key, None)
-    if key == YOUTUBE:
-        wanted.pop(LEISURE, None)  # sozinha, a cota de lazer não vale nada
+    if key not in (YOUTUBE, LEISURE):  # o YouTube é fixo
+        wanted.pop(key, None)
     return change_rules(config, wanted, today)
 
 
 def undo_rule(config: dict, key: str, today: str) -> dict:
     """Volta o pedido desse site para a regra de hoje (desfaz edição ou remoção)."""
     wanted = rules_wanted(config)
-    current = rules_today(config, today)
-    for k in {key, YOUTUBE, LEISURE} & current.keys() if key in (YOUTUBE, LEISURE) and YOUTUBE not in wanted else {key}:
-        wanted[k] = copy.deepcopy(current[k])
+    wanted[key] = copy.deepcopy(rules_today(config, today)[key])
     return change_rules(config, wanted, today)
 
 
@@ -300,29 +303,45 @@ def pill_view(site: SiteStatus | None, counting: bool) -> tuple[str, str]:
     return site.pill, site.pill_state if counting else "idle"
 
 
+def _over(st: dict, now: float) -> bool:
+    """A sessão guardada já não vale: o descanso venceu ou o dia virou."""
+    until = st.get("rest_until", 0)
+    return bool(until) and now >= until or day_of(st.get("at", now)) < day_of(now)
+
+
 def status(rules: dict, sites: dict, key: str, now: float) -> SiteStatus:
     rule, st = rules[key], sites.get(key, {})
-    until = st.get("rest_until", 0)
-    left = math.ceil(until - now) if until > now else 0
+    over = _over(st, now)
+    until = 0 if over else st.get("rest_until", 0)
+    left = math.ceil(until - now) if until else 0
     session = int(rule["session_minutes"] * 60)
-    used = 0 if until and not left else min(st.get("used", 0), session)  # descanso vencido = sessão nova
+    used = 0 if over else min(st.get("used", 0), session)
     return SiteStatus(key, rule["name"], used, session, left, until if left else 0)
 
 
-def tick(sites: dict, rules: dict, now: float, counted: set[str]) -> bool:
-    """Um segundo de relógio. Libera descansos vencidos (sessão nova, contador zerado),
-    soma 1 s a cada site em `counted` (você usando) que estiver ativo, e põe em
-    descanso quem chegou ao limite. Devolve True se o estado mudou."""
-    changed = False
+def tick(sites: dict, rules: dict, now: float, counted: set[str], busy: bool = False) -> bool:
+    """Um segundo de relógio. Zera quem venceu o descanso ou virou o dia, soma 1 s a cada site em
+    `counted` (você usando) que estiver ativo, devolve uso aos outros se você está fora de todos
+    (`busy`: num site da lista, mesmo sem contar) e põe em descanso quem chegou ao limite; o
+    descanso acaba no máximo à meia-noite. Devolve True se o estado mudou."""
+    changed, using = False, busy or bool(counted & rules.keys())
     for key, rule in rules.items():
         st = sites.setdefault(key, {"used": 0, "rest_until": 0})
-        if st["rest_until"] and now >= st["rest_until"]:
-            st.update(used=0, rest_until=0)
+        if _over(st, now):
+            st.update(used=0, rest_until=0, at=now)
             changed = True
+        # Pelo relógio, para valer também com o computador desligado ou suspenso; usando, este segundo não conta.
+        at = min(st.get("at", now), now)
+        back = max(0, int((now - using - at) // GIVE_BACK))
+        if st["rest_until"] or not st["used"]:  # descanso não encurta
+            st["at"] = now
+        else:
+            st["used"], st["at"] = max(0, st["used"] - back), now if using else at + back * GIVE_BACK
+            changed |= back > 0
         if key in counted and not st["rest_until"]:
             st["used"] += 1
             changed = True
         if not st["rest_until"] and st["used"] >= rule["session_minutes"] * 60:
-            st["rest_until"] = now + rule["rest_minutes"] * 60
+            st["rest_until"] = min(now + rule["rest_minutes"] * 60, midnight_after(now))
             changed = True
     return changed

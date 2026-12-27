@@ -117,6 +117,7 @@ class SiteRow(Adw.ExpanderRow):
         self.remove_btn.add_css_class("destructive-action")
         self.remove_btn.connect("clicked", lambda *_: win.remove(key))
         remove.add_suffix(self.remove_btn)
+        remove.set_visible(key not in (engine.YOUTUBE, engine.LEISURE))  # o YouTube é fixo
         for row in (self.session, self.rest, self.pending, remove):
             self.add_row(row)
         self._loading = False

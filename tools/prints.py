@@ -23,20 +23,19 @@ os.environ["XDG_CONFIG_HOME"], os.environ["XDG_DATA_HOME"] = f"{tmp}/c", f"{tmp}
 
 
 def sample_data(pending: bool) -> None:
-    """Estado de exemplo: YouTube contando, Instagram em descanso, TikTok e Pinterest parados."""
+    """Estado de exemplo: YouTube contando e um site de regra simples em descanso."""
     from challenger import engine, store
 
     now = time.time()
     store.save_state({"sites": {"youtube.com": {"used": 734, "rest_until": 0},
-                                "instagram.com": {"used": 420, "rest_until": now + 612},
-                                "tiktok.com": {"used": 95, "rest_until": 0},
-                                "pinterest.com": {"used": 0, "rest_until": 0}},
-                      "live": {"focus": "youtube.com", "presence": "mexendo", "source": "challenger"}})
-    config = {"rules": engine.default_rules(), "next": None, "idle_seconds": store.IDLE_DEFAULT}
+                                "youtube.com/lazer": {"used": 95, "rest_until": 0},
+                                "reddit.com": {"used": 420, "rest_until": now + 612}},
+                      "live": {"focus": "youtube.com", "presence": "mexendo", "source": "challenger", "counting": True}})
+    config = {"rules": {**engine.default_rules(), "reddit.com": engine.new_rule("reddit.com", 7, 15)}, "next": None, "idle_seconds": store.IDLE_DEFAULT}
     if pending:
         wanted = engine.rules_wanted(config)
         wanted["youtube.com"]["session_minutes"] = 30
-        del wanted["pinterest.com"]
+        del wanted["reddit.com"]
         config = engine.change_rules(config, wanted, date.today().isoformat())
         assert config["next"]["from"] == (date.today() + timedelta(days=1)).isoformat()
     store.save_config(config)

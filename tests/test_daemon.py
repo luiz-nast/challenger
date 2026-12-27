@@ -5,6 +5,7 @@ import tempfile
 import unittest
 from datetime import datetime
 from pathlib import Path
+from unittest import mock
 
 from challenger import engine, store
 from challenger.daemon import Daemon
@@ -14,6 +15,11 @@ from challenger.shorts import Shorts
 CHROME, FIREFOX = "google-chrome", "firefox_firefox"
 MIN, HOUR = 60, 3600
 YT = engine.default_rules()["youtube.com"]["session_minutes"] * MIN  # sessão do YouTube
+
+
+# Aqui se mede o que foi contado: sem o uso que volta aos poucos (esse está em GiveBackTest e test_engine).
+_no_give_back = mock.patch.object(engine, "GIVE_BACK", 10**9)
+setUpModule, tearDownModule = _no_give_back.start, _no_give_back.stop
 
 
 class FakePresence:
@@ -162,7 +168,6 @@ class StoreTest(unittest.TestCase):
         """Sem config.json, mudar as regras padrão (como a sessão do YouTube) vale sem reiniciar."""
         import json
         import os
-        from unittest import mock
 
         rules = engine.default_rules()
         path = store.state_file().parent.parent / "default_rules.json"
@@ -180,6 +185,49 @@ class StoreTest(unittest.TestCase):
     def test_atomic_write_leaves_no_temp_files(self):
         store.save_state({"sites": {"youtube.com": {"used": 5, "rest_until": 0}}, "live": {}})
         self.assertEqual([p.name for p in store.state_file().parent.iterdir()], ["state.json"])
+
+
+@mock.patch.object(engine, "GIVE_BACK", 3)
+class GiveBackTest(unittest.TestCase):
+    def setUp(self):
+        fresh()
+        self.h = Harness()
+        self.h.window(CHROME, "Instagram - Google Chrome")
+        self.h.run(60)
+
+    def test_away_gives_back_and_the_site_in_front_does_not(self):
+        h = self.h
+        h.window("org.gnome.TextEditor", "notas.txt")
+        h.run(31)
+        self.assertEqual(h.used("instagram.com"), 50)
+        h.window(CHROME, "Instagram - Google Chrome")
+        h.run(10)
+        self.assertEqual(h.used("instagram.com"), 60)
+
+    def test_agent_on_the_site_does_not_hold_your_time(self):
+        self.h.who.state = "ausente"
+        self.h.run(31)
+        self.assertEqual(self.h.used("instagram.com"), 50)
+
+    def test_computer_off_and_locked_screen_give_back(self):
+        h = self.h
+        h.focus = Focus("locked", locked=True)
+        h.run(31)
+        self.assertEqual(h.used("instagram.com"), 50)
+        h.clock.now += 60  # desligado
+        again = Harness(clock=h.clock)
+        again.run(1)
+        self.assertEqual(again.used("instagram.com"), 30)
+
+    def test_rest_from_before_midnight_is_over_at_midnight(self):
+        fresh()
+        h = Harness(clock=FakeClock("2026-11-21 23:52:00"))
+        h.window(CHROME, "Instagram - Google Chrome")
+        h.run(7 * MIN + 1)
+        self.assertTrue(h.d.cover.visible)
+        h.run(MIN)
+        self.assertFalse(h.d.cover.visible)
+        self.assertLessEqual(h.used("instagram.com"), 1)
 
 
 class CountingTest(unittest.TestCase):
@@ -367,7 +415,9 @@ class RestAndOverlayTest(unittest.TestCase):
         h.window(CHROME, "Instagram - Google Chrome")
         h.run(60)  # 23:59:00 a 23:59:59: regra antiga (7 min)
         self.assertFalse(engine.status(engine.default_rules(), h.d.state["sites"], "instagram.com", clock.now).resting)
-        h.run(1)  # 00:00:00: vale 1 min, já usado
+        h.run(1)  # 00:00:00: vale 1 min, e o dia começa do zero
+        self.assertEqual((h.used("instagram.com"), h.d.cover.visible), (1, False))
+        h.run(59)
         self.assertGreater(h.d.state["sites"]["instagram.com"]["rest_until"], 0)
         self.assertTrue(h.d.cover.visible)
 

@@ -2,9 +2,9 @@
 
 Controle de tempo de sites no Ubuntu que **só conta quando é você usando**, não os agentes de IA.
 
-Substitui o [Maverick](https://github.com/luiz-nast/maverick) no computador. YouTube, Instagram,
-TikTok e Pinterest têm uma sessão de uso; acabou a sessão, o site descansa, com uma tela por cima
-do navegador até liberar.
+Substitui o [Maverick](https://github.com/luiz-nast/maverick) no computador. O YouTube
+tem duas cotas (vídeo educativo e lazer); qualquer outro site que você puser na lista tem uma sessão
+de uso. Acabou a sessão, o site descansa, com uma tela por cima do navegador até liberar.
 
 ![Janela do Challenger](docs/prints/janela-claro.png)
 
@@ -53,13 +53,19 @@ Cada site tem uma **sessão ativa** (tempo contado) e um **descanso** (pelo rel�
 você no computador). Acabou a sessão, o site descansa; acabou o descanso, volta com o contador
 zerado.
 
+**O uso volta aos poucos.** Fora dos sites da lista, cada 3 segundos devolvem 1 segundo de uso, também
+com a tela bloqueada ou o computador desligado: usou 3 minutos, 9 minutos depois eles voltaram. Um
+descanso que já começou não encurta.
+
+**Dia novo, tudo do zero.** À meia-noite os contadores zeram e os descansos acabam.
+
 | Site | Domínios | Sessão ativa | Descanso |
 |---|---|---|---|
-| YouTube | `youtube.com`, `youtu.be`, `m.youtube.com` | 1 h 30 min | 1 h 23 min |
-| Instagram | `instagram.com` | 7 min | 15 min |
-| TikTok | `tiktok.com` | 7 min | 15 min |
-| Pinterest | `pinterest.com`, `br.pinterest.com`, `pin.it` | 7 min | 15 min |
+| YouTube | `youtube.com`, `youtu.be`, `m.youtube.com` | 1 h | 1 h 23 min |
+| YouTube lazer | (o filtro decide quais vídeos) | 30 min | 1 h 23 min |
 
+As duas cotas do YouTube são fixas: dá para mudar os tempos, não para remover. Os outros sites (Instagram,
+Pinterest...) seguem a regra simples, sessão e descanso, e só entram se você os adicionar.
 As regras padrão estão em [`challenger/default_rules.json`](challenger/default_rules.json).
 
 **Mudar regra:**
@@ -104,25 +110,19 @@ Edge, Vivaldi) ou no player de mídia (Firefox). O Challenger lê só as linhas 
 e só na memória. O Chrome demora de 3 a 9 s para gravar: o primeiro Short aparece por esse tempo, e
 passar para o próximo não abre brecha. Não gasta a cota. Para a IA, Shorts segue livre.
 
-**O YouTube pode ter duas cotas: educativo e lazer** (opcional). Um modelo de linguagem pequeno,
+**O YouTube tem duas cotas: educativo e lazer.** Um modelo de linguagem pequeno,
 rodando no seu computador, lê o título e o canal e diz qual é o vídeo em cerca de meio segundo.
 Educativo toca direto e gasta a cota principal. Lazer pausa e a tela pergunta "Quer ver esse vídeo?",
 com o tempo de lazer que resta: **Sim** dá play de novo e gasta a cota de lazer; **Voltar** volta à
 página anterior (Alt+←, pelo teclado virtual do GNOME). Só vídeo tocando gasta tempo; acabou uma cota,
 a outra continua. Sem resposta do modelo, o vídeo toca e conta na cota principal. A IA segue livre.
 
-Para ligar, crie `~/.config/challenger/filter.json`, com o seu critério:
+O modelo é opcional: sem ele, todo vídeo conta na cota principal. Para ligar, crie `~/.config/challenger/filter.json`, com o seu critério:
 
 ```json
 {"command": ["llama-server", "-m", "/caminho/modelo.gguf", "-ngl", "99", "-c", "3072", "--jinja"],
  "env": {},
  "criteria": "Responda só EDUCATIVO ou LAZER. EDUCATIVO: ... LAZER: ..."}
-```
-
-e a segunda cota nas `rules` do `config.json`:
-
-```json
-"youtube.com/lazer": {"name": "YouTube lazer", "domains": [], "session_minutes": 30, "rest_minutes": 83}
 ```
 
 O modelo sobe quando você abre o YouTube e sai 10 min depois que você o deixa. Usado aqui: Qwen 3 4B

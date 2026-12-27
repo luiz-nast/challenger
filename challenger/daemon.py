@@ -152,7 +152,7 @@ class Daemon:
                 and any(on for _, on in media) and not any(shows(f.title, t) for t, _ in media):
             playing.add(before.key)
         counted = ({before.key} if counting else set()) | playing
-        changed = engine.tick(sites, rules, now, counted)
+        changed = engine.tick(sites, rules, now, counted, busy=bool(site) and who == "mexendo")
         after = self._quota(rules, site, f.title, now) if site else None
         self._veil(rules, now, f, listed, blocks)
         # Vídeo seu bloqueado (descanso, Short ou à espera do Sim), tocando onde for (aba de fundo, atrás, PiP): pausa.

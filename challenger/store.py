@@ -8,7 +8,7 @@ import os
 import threading
 from pathlib import Path
 
-from .engine import default_rules
+from .engine import LEISURE, YOUTUBE, default_rules
 
 APP_ID = "io.github.luiz_nast.Challenger"
 APP_NAME = "Challenger"
@@ -65,15 +65,22 @@ def _valid_rules(rules) -> bool:
         for r in rules.values())
 
 
+def _with_youtube(rules: dict) -> dict:
+    """As duas cotas do YouTube estão sempre na lista; os outros sites são os que o usuário puser."""
+    return {**{k: r for k, r in default_rules().items() if k in (YOUTUBE, LEISURE)}, **rules}
+
+
 def load_config() -> dict:
     """Config do usuário; o que estiver faltando ou estragado volta ao padrão do app."""
     data = _read(config_file())
     nxt = data.get("next")
     if not (isinstance(nxt, dict) and isinstance(nxt.get("from"), str) and _valid_rules(nxt.get("rules"))):
         nxt = None
+    else:
+        nxt = {**nxt, "rules": _with_youtube(nxt["rules"])}
     idle = data.get("idle_seconds")
     idle = idle if type(idle) in (int, float) and idle > 0 else IDLE_DEFAULT
-    rules = data.get("rules") if _valid_rules(data.get("rules")) else default_rules()
+    rules = _with_youtube(data["rules"]) if _valid_rules(data.get("rules")) else default_rules()
     return {"rules": rules, "next": nxt, "idle_seconds": idle}
 
 
@@ -102,9 +109,10 @@ def save_verdicts(verdicts: dict[str, bool]) -> None:
 def load_state() -> dict:
     data = _read(state_file())
     sites = data.get("sites") if isinstance(data.get("sites"), dict) else {}
-    sites = {k: {"used": int(v.get("used", 0)), "rest_until": float(v.get("rest_until", 0))}
+    sites = {k: {"used": int(v.get("used", 0)), "rest_until": float(v.get("rest_until", 0)),
+                 **({"at": float(v["at"])} if "at" in v else {})}
              for k, v in sites.items() if isinstance(v, dict)
-             and all(type(v.get(f, 0)) in (int, float) for f in ("used", "rest_until"))}
+             and all(type(v.get(f, 0)) in (int, float) for f in ("used", "rest_until", "at"))}
     live = data.get("live") if isinstance(data.get("live"), dict) else {}
     heard = data.get("heard") if isinstance(data.get("heard"), dict) else {}
     heard = {t: k for t, k in heard.items() if isinstance(k, str)}  # título do vídeo seu -> site
