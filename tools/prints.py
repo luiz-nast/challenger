@@ -27,9 +27,9 @@ def sample_data(pending: bool) -> None:
     from challenger import engine, store
 
     now = time.time()
-    store.save_state({"sites": {"youtube.com": {"used": 734, "rest_until": 0},
-                                "youtube.com/lazer": {"used": 95, "rest_until": 0},
-                                "reddit.com": {"used": 420, "rest_until": now + 612}},
+    store.save_state({"sites": {"youtube.com": {"used": 734, "rest_until": 0, "at": now},
+                                "youtube.com/lazer": {"used": 95, "rest_until": 0, "at": now},
+                                "reddit.com": {"used": 420, "rest_until": now + 612, "at": now}},
                       "live": {"focus": "youtube.com", "presence": "mexendo", "source": "challenger", "counting": True}})
     config = {"rules": {**engine.default_rules(), "reddit.com": engine.new_rule("reddit.com", 7, 15)}, "next": None, "idle_seconds": store.IDLE_DEFAULT}
     if pending:

@@ -306,7 +306,7 @@ def pill_view(site: SiteStatus | None, counting: bool) -> tuple[str, str]:
 def _over(st: dict, now: float) -> bool:
     """A sessão guardada já não vale: o descanso venceu ou o dia virou."""
     until = st.get("rest_until", 0)
-    return bool(until) and now >= until or day_of(st.get("at", now)) < day_of(now)
+    return bool(until) and now >= until or day_of(st.get("at", 0)) < day_of(now)
 
 
 def status(rules: dict, sites: dict, key: str, now: float) -> SiteStatus:
@@ -330,9 +330,10 @@ def tick(sites: dict, rules: dict, now: float, counted: set[str], busy: bool = F
         if _over(st, now):
             st.update(used=0, rest_until=0, at=now)
             changed = True
-        # Pelo relógio, para valer também com o computador desligado ou suspenso; usando, este segundo não conta.
-        at = min(st.get("at", now), now)
-        back = max(0, int((now - using - at) // GIVE_BACK))
+        # Pelo relógio, para valer também com o computador desligado ou suspenso.
+        at = min(st["at"], now)
+        # Usando, um intervalo curto é só o computador lento, não tempo fora.
+        back = 0 if using and now - at < 60 else int((now - at) // GIVE_BACK)
         if st["rest_until"] or not st["used"]:  # descanso não encurta
             st["at"] = now
         else:

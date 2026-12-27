@@ -11,6 +11,7 @@ from challenger import engine, store
 from challenger.daemon import Daemon
 from challenger.focus import Focus
 from challenger.shorts import Shorts
+from tests import DEFAULT_RULES
 
 CHROME, FIREFOX = "google-chrome", "firefox_firefox"
 MIN, HOUR = 60, 3600
@@ -66,7 +67,7 @@ class StubCover:
 class FakeFilter:
     """`verdicts`: título -> é educativo. Fora dele: ainda na fila do modelo."""
     def __init__(self):
-        self.verdicts, self.asked, self.warmed = {}, set(), 0
+        self.verdicts, self.asked, self.warmed, self.config = {}, set(), 0, True
 
     def warm(self):
         self.warmed += 1
@@ -218,6 +219,26 @@ class GiveBackTest(unittest.TestCase):
         again = Harness(clock=h.clock)
         again.run(1)
         self.assertEqual(again.used("instagram.com"), 30)
+
+    def test_watching_while_the_player_shows_another_video_gives_nothing_back(self):
+        fresh()
+        with mock.patch.object(engine, "DEFAULT_RULES_FILE", DEFAULT_RULES):
+            h = Harness()
+            h.window(CHROME, "Aula - YouTube - Google Chrome")
+            h.titles = ["Aula"]
+            h.run(60)
+            h.who.state, h.titles = "video", ["Vídeo da IA"]
+            h.run(60)
+        self.assertEqual(h.used("youtube.com"), 60)
+
+    def test_without_the_model_youtube_has_one_quota(self):
+        fresh()
+        with mock.patch.object(engine, "DEFAULT_RULES_FILE", DEFAULT_RULES):
+            h = Harness()
+            h.content.config = {}
+            h.window(CHROME, "YouTube - Google Chrome")
+            h.run(HOUR + 5)
+        self.assertEqual((h.used("youtube.com"), h.d.cover.visible, h.d.cover.view.title), (HOUR, True, "YouTube em descanso"))
 
     def test_rest_from_before_midnight_is_over_at_midnight(self):
         fresh()
@@ -876,7 +897,7 @@ class LeisureTest(unittest.TestCase):
         for over, playing, following in ((self.LAZER, self.AULA, self.GTA), ("youtube.com", self.GTA, self.AULA)):
             h = self.h = self.again()
             h.content.verdicts = {self.GTA: False, self.AULA: True}
-            h.d.state["sites"][over] = {"used": 0, "rest_until": h.clock.now + 9999}
+            h.d.state["sites"][over] = {"used": 0, "rest_until": h.clock.now + 9999, "at": h.clock.now}
             h.d._ok = {self.GTA}
             self.open(playing)
             h.run(3)
@@ -930,7 +951,7 @@ class LeisureTest(unittest.TestCase):
     def test_paused_video_is_asked_again_after_the_model_fails(self):
         h = self.h
         h.content.verdicts = {}
-        h.d.state["sites"]["youtube.com"] = {"used": 0, "rest_until": h.clock.now + 9999}
+        h.d.state["sites"]["youtube.com"] = {"used": 0, "rest_until": h.clock.now + 9999, "at": h.clock.now}
         self.open("Novo")
         h.run(2)
         self.assertEqual(h.titles, [])

@@ -284,6 +284,7 @@ celular) devolve o uso aos poucos.
   como no Mistral, que hoje usa 5 s; o usuário pediu 3 aqui.
 - "Fora" é fora de todos: usar um site não esfria os outros (senão o lazer devolveria tempo de educativo), e
   você mexendo na página inicial do YouTube também não esfria. A IA num site não segura o seu tempo.
+- Usando, um intervalo de menos de 60 s entre ciclos é computador lento e não devolve nada.
 - Pelo relógio (`at` em cada site do `state.json`): vale com a tela bloqueada, suspenso ou desligado.
 - Consequência: com quase tudo gasto, esperar o descanso libera antes que ficar fora sem gastar o resto
   (1 h usada volta em 3 h; o descanso é 1 h 23).
@@ -295,4 +296,4 @@ Pedido do usuário: Instagram, TikTok e Pinterest saem; o YouTube, com as duas c
 - `store.load_config` põe as duas cotas do YouTube em qualquer config que não as tenha; a janela não oferece
   removê-las. Os tempos seguem editáveis (valem amanhã).
 - Os outros sites continuam possíveis, pela regra simples, mas só se o usuário adicionar.
-- Sem filtro de conteúdo configurado, todo vídeo conta na cota principal.
+- Sem filtro de conteúdo configurado, vale uma cota só, com a regra simples (a de lazer nunca encheria).

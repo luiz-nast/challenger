@@ -38,6 +38,7 @@ A cada segundo, o site ganha 1 s quando as duas coisas são verdade:
 
 - O tempo sem teclado/mouse vem do próprio GNOME; o vídeo tocando, do MPRIS (o mesmo que mostra
   a mídia na barra do GNOME). Nada de câmera.
+- No YouTube com o modelo ligado, só vídeo tocando conta: mexer na página inicial não gasta.
 - Os 30 s mudam em `~/.config/challenger/config.json`, chave `idle_seconds`.
 - Tela bloqueada não conta.
 
@@ -117,7 +118,7 @@ com o tempo de lazer que resta: **Sim** dá play de novo e gasta a cota de lazer
 página anterior (Alt+←, pelo teclado virtual do GNOME). Só vídeo tocando gasta tempo; acabou uma cota,
 a outra continua. Sem resposta do modelo, o vídeo toca e conta na cota principal. A IA segue livre.
 
-O modelo é opcional: sem ele, todo vídeo conta na cota principal. Para ligar, crie `~/.config/challenger/filter.json`, com o seu critério:
+O modelo é opcional: sem ele, o YouTube tem só a cota principal, com a mesma regra dos outros sites. Para ligar, crie `~/.config/challenger/filter.json`, com o seu critério:
 
 ```json
 {"command": ["llama-server", "-m", "/caminho/modelo.gguf", "-ngl", "99", "-c", "3072", "--jinja"],
@@ -213,8 +214,8 @@ repositório num GNOME Shell headless à parte (`tools/veil_check.py`), sem sair
 
 - Quem tem acesso à conta pode parar o serviço, editar os arquivos ou mudar o relógio. O objetivo é
   atrito, não uma tranca.
-- Vídeo **mudo** não aparece no MPRIS: em foco, para de contar depois de 30 s sem mexer; fora
-  de foco, não conta. No descanso, o véu cobre do mesmo jeito.
+- Vídeo **mudo** não aparece no MPRIS: no YouTube com o modelo ligado, não conta; nos outros
+  sites, em foco, para de contar depois de 30 s sem mexer, e fora de foco não conta. No descanso, o véu cobre do mesmo jeito.
 - Short em janela anônima não é reconhecido (não vai para o histórico) e conta como YouTube comum.
   Sair de um Short para um vídeo comum pode levar até ~9 s para a tela sumir.
 - No descanso, a IA que dá play num vídeo que você já viu bem na hora em que você está mexendo no

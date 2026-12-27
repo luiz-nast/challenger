@@ -119,6 +119,8 @@ class Daemon:
         now = self.clock()
         self._reload_config()
         rules = engine.rules_today(self.config, engine.day_of(now))
+        if not self.filter.config:  # sem o modelo ninguém separa os vídeos: uma cota só
+            rules = {k: r for k, r in rules.items() if k != LEISURE}
         f = self.get_focus()
         if f.wm_class.lower() == store.OWN_WM_CLASS and self.snapshot:  # clique na própria tela: nada mudou
             f = self._last_focus
@@ -148,11 +150,12 @@ class Daemon:
         playing = {k for t, k in heard.items() if t not in blocked and (
             t not in self._free or t in self._watched and who in COUNTS and shows(f.title, t))}
         # O Chrome só mostra um player: com outra mídia tocando nele (a IA), o vídeo em foco conta pela janela.
-        if site == YOUTUBE and not block and who == "mexendo" and tab_video(f.title) in self._yours & self._was_on \
-                and any(on for _, on in media) and not any(shows(f.title, t) for t, _ in media):
+        hidden = site == YOUTUBE and not block and tab_video(f.title) in self._yours & self._was_on \
+            and any(on for _, on in media) and not any(shows(f.title, t) for t, _ in media)
+        if hidden and who == "mexendo":
             playing.add(before.key)
         counted = ({before.key} if counting else set()) | playing
-        changed = engine.tick(sites, rules, now, counted, busy=bool(site) and who == "mexendo")
+        changed = engine.tick(sites, rules, now, counted, busy=hidden or bool(site) and who == "mexendo")
         after = self._quota(rules, site, f.title, now) if site else None
         self._veil(rules, now, f, listed, blocks)
         # Vídeo seu bloqueado (descanso, Short ou à espera do Sim), tocando onde for (aba de fundo, atrás, PiP): pausa.

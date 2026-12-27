@@ -24,8 +24,8 @@ engine.DEFAULT_RULES_FILE = Path(__file__).with_name("rules.json")
 YT_MIN = engine.default_rules()["youtube.com"]["session_minutes"]
 YT = engine.fmt(YT_MIN * 60)  # "15:00"
 now = time.time()
-store.save_state({"sites": {"youtube.com": {"used": 734, "rest_until": 0},
-                            "instagram.com": {"used": 420, "rest_until": now + 612}},
+store.save_state({"sites": {"youtube.com": {"used": 734, "rest_until": 0, "at": now},
+                            "instagram.com": {"used": 420, "rest_until": now + 612, "at": now}},
                   "live": {"focus": "youtube.com", "presence": "ausente", "source": "maverick"}})
 failures = []
 

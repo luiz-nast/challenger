@@ -65,22 +65,23 @@ def _valid_rules(rules) -> bool:
         for r in rules.values())
 
 
-def _with_youtube(rules: dict) -> dict:
-    """As duas cotas do YouTube estão sempre na lista; os outros sites são os que o usuário puser."""
-    return {**{k: r for k, r in default_rules().items() if k in (YOUTUBE, LEISURE)}, **rules}
+def _with_youtube(rules: dict, base: dict) -> dict:
+    """As duas cotas do YouTube estão sempre na lista (na falta, as de `base`); os outros sites são os que
+    o usuário puser."""
+    return {**{k: r for k, r in base.items() if k in (YOUTUBE, LEISURE)}, **rules}
 
 
 def load_config() -> dict:
     """Config do usuário; o que estiver faltando ou estragado volta ao padrão do app."""
     data = _read(config_file())
+    rules = _with_youtube(data["rules"], default_rules()) if _valid_rules(data.get("rules")) else default_rules()
     nxt = data.get("next")
     if not (isinstance(nxt, dict) and isinstance(nxt.get("from"), str) and _valid_rules(nxt.get("rules"))):
         nxt = None
     else:
-        nxt = {**nxt, "rules": _with_youtube(nxt["rules"])}
+        nxt = {**nxt, "rules": _with_youtube(nxt["rules"], rules)}
     idle = data.get("idle_seconds")
     idle = idle if type(idle) in (int, float) and idle > 0 else IDLE_DEFAULT
-    rules = _with_youtube(data["rules"]) if _valid_rules(data.get("rules")) else default_rules()
     return {"rules": rules, "next": nxt, "idle_seconds": idle}
 
 

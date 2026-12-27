@@ -35,7 +35,7 @@ async def main() -> int:
     tmp = tempfile.mkdtemp(prefix="challenger-agente-")
     state = Path(tmp, "data", "challenger", "state.json")
     state.parent.mkdir(parents=True)
-    state.write_text(json.dumps({"sites": {"youtube.com": {"used": 900, "rest_until": time.time() + 3600}},
+    state.write_text(json.dumps({"sites": {"youtube.com": {"used": 900, "rest_until": time.time() + 3600, "at": time.time()}},
                                  "heard": {TITLE: "youtube.com"}}))
     env = {**os.environ, "XDG_CONFIG_HOME": f"{tmp}/config", "XDG_DATA_HOME": f"{tmp}/data", "PYTHONPATH": str(ROOT)}
     env.pop("VIRTUAL_ENV", None)

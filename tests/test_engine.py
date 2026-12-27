@@ -159,6 +159,19 @@ class CountTest(unittest.TestCase):
             engine.tick(sites, RULES, last + 301, counted)
             self.assertEqual(sites["youtube.com"]["used"], 500 + len(counted))
 
+    def test_slow_cycles_while_using_give_nothing_back(self):
+        sites, t0 = {}, at("2026-11-21 10:00:00")
+        for i in range(100):
+            engine.tick(sites, RULES, t0 + 5 * i, {"youtube.com"})
+        self.assertEqual(sites["youtube.com"]["used"], 100)
+
+    def test_state_from_an_old_version_starts_clean(self):
+        now = at("2026-11-21 10:00:00")
+        sites = {"youtube.com": {"used": 900, "rest_until": now + 600}}
+        self.assertFalse(engine.status(RULES, sites, "youtube.com", now).resting)
+        engine.tick(sites, RULES, now, set())
+        self.assertEqual(sites["youtube.com"], {"used": 0, "rest_until": 0, "at": now})
+
     def test_rest_is_not_shortened_and_clock_going_back_takes_nothing(self):
         sites, t0 = {}, at("2026-11-21 10:00:00")
         last = run(sites, RULES, t0, 7 * MIN, "instagram.com")
@@ -413,6 +426,10 @@ class YoutubeIsFixedTest(unittest.TestCase):
         store.config_file().unlink()
         self.assertEqual(list(config["rules"]), [engine.YOUTUBE, engine.LEISURE, "x.com"])
         self.assertEqual(list(config["next"]["rules"]), [engine.YOUTUBE, engine.LEISURE])
+        mine = {engine.YOUTUBE: engine.new_rule("youtube.com", 20, 120), **site}
+        store.save_config({"rules": mine, "next": {"from": "2026-12-28", "rules": site}, "idle_seconds": 30})
+        self.assertEqual(store.load_config()["next"]["rules"][engine.YOUTUBE], mine[engine.YOUTUBE])  # os tempos dele
+        store.config_file().unlink()
 
 
 if __name__ == "__main__":
